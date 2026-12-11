@@ -2,6 +2,35 @@
 
 All notable changes to the ozzysv fork of NanoVNA-App are documented here. Version numbers refer to this fork, not upstream NanoVNA-App. Earlier internal AutoFilter builds are summarized under 1.2.0.
 
+## [1.2.8]
+
+### Added
+- Centralized executable-relative path handling and automatic creation of `Config`, `Memory`, `Calibrations`, `Recordings`, `Commands` and `Logs` directories.
+- Startup checks for directory creation and write access.
+- Non-destructive migration of known legacy files, preserving existing destination files and original source files.
+- Persistent `storage_version 1` configuration entry to track the storage layout; reject invalid or unsupported versions.
+- Separate persistent last-open and last-save directories.
+- Configuration backups and temporary-file-based settings updates.
+- Portable storage documentation in `PORTABLE_README.md`.
+
+### Changed
+- Store internal paths relative to the executable directory while retaining external absolute paths.
+- Improve Unicode support in file operations.
+- Store logs, memory traces, normalization data and command files in dedicated directories.
+- Replace the development-build migration marker with an INI entry, retaining migration compatibility with the earlier v1.2.8 layout.
+- Set Amethyst Kamri as the default GUI style, retaining saved user-selected styles and active memory-button highlighting.
+- Remove the earlier forced switch to the Windows style during palette migration; retain the palette migration itself.
+
+### Fixed
+- Honor the destination path selected when exporting command history.
+- Resolve log filenames relative to the application rather than the process working directory.
+
+### Unchanged
+- The original libusb loading mechanism and measurement/calibration algorithms.
+
+### Verification
+- Windows runtime verification of the new storage layout, migration, Unicode paths and default theme is pending; back up legacy data before upgrading.
+
 ## [1.2.7]
 
 ### Changed
