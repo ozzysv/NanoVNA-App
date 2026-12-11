@@ -42,6 +42,7 @@
 #pragma comment (lib, "wininet.lib")
 
 #include "common.h"
+#include "PortablePaths.h"
 #include "DataUnit.h"
 #include "Settings.h"
 #include "libusb.h"
@@ -365,9 +366,9 @@ void __fastcall CCommon::logFileAppend(String s)
 
 	if (m_log_file == NULL)
 	{
-		m_log_filename = "log.txt";
-		//m_log_file = fopen(AnsiString(m_log_filename).c_str(), "wt+");	// new file
-		m_log_file = fopen(AnsiString(m_log_filename).c_str(), "at+");		// append file
+		m_log_filename = PortablePaths::folder("Logs") + "log.txt";
+		//m_log_file = _wfopen(m_log_filename.c_str(), L"wt+");	// new file
+		m_log_file = _wfopen(m_log_filename.c_str(), L"at+");		// append file
 	}
 
 	if (m_log_file)
@@ -392,7 +393,7 @@ void __fastcall CCommon::logFileDelete()
 	logFileClose();
 
 	if (!m_log_filename.IsEmpty())
-		remove(AnsiString(m_log_filename).c_str());
+		::DeleteFileW(m_log_filename.c_str());
 }
 
 void __fastcall CCommon::dataFileAppend(const void *data, const int size)
@@ -402,9 +403,9 @@ void __fastcall CCommon::dataFileAppend(const void *data, const int size)
 
 	if (m_data_file == NULL)
 	{
-		m_data_filename = "log.bin";
-		//m_data_file = fopen(AnsiString(m_data_filename).c_str(), "wb+");   // new file
-		m_data_file = fopen(AnsiString(m_data_filename).c_str(), "ab+");		// append to file
+		m_data_filename = PortablePaths::folder("Logs") + "log.bin";
+		//m_data_file = _wfopen(m_data_filename.c_str(), L"wb+");   // new file
+		m_data_file = _wfopen(m_data_filename.c_str(), L"ab+");		// append to file
 	}
 
 	if (m_data_file)
@@ -429,7 +430,7 @@ void __fastcall CCommon::dataFileDelete()
 	dataFileClose();
 
 	if (!m_data_filename.IsEmpty())
-		remove(AnsiString(m_data_filename).c_str());
+		::DeleteFileW(m_data_filename.c_str());
 }
 
 // **************************
@@ -514,60 +515,10 @@ void __fastcall CCommon::comboBoxAutoWidth(TComboBox *comboBox)
 	::SendMessage(comboBox->Handle, CB_SETDROPPEDWIDTH, itemsFullWidth, 0);
 }
 
-bool __fastcall CCommon::createPath(const char *path)
+bool __fastcall CCommon::createPath(const String path)
 {
-	DWORD attr;
-	int len;
-	char path_str[MAX_PATH];
-	bool result = true;
-
-	if (path == NULL)
-		return false;
-
-	len = strlen(path);
-	if (len <= 0)
-		return false;
-	if (len > (int)sizeof(path_str) - 1)
-		len = (int)sizeof(path_str) - 1;
-
-	memset(path_str, 0, sizeof(path_str));
-	memcpy(path_str, path, len);
-
-	// remove trailing slashes
-	while (len > 0 && (path_str[len - 1] == '\\'))
-		path_str[--len] = '\0';
-
-	if (path_str[0] == '\0')
-		return true;
-
-	attr = ::GetFileAttributes(path_str);
-	if (0xFFFFFFFF == attr)		// folder doesn't exist yet - create it!
-	{
-		int i = len - 1;
-		while (i > 0 && path_str[i] != '\\' && path_str[i] != ':')
-			i--;
-		if (i > 0)
-		{	// create parent folders
-			char c = path_str[i];
-			if (c != ':')
-			{
-				path_str[i] = '\0';
-				result = createPath(path_str);
-				path_str[i] = c;
-			}
-		}
-		// create folder
-		if (path_str[len - 1] != ':')
-			result = (result && ::CreateDirectory(path_str, NULL)) ? true : false;
-	}
-	else
-	if ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0)
-	{  // something already exists, but is not a folder
-		::SetLastError(ERROR_FILE_EXISTS);
-		result = false;
-	}
-
-	return result;
+ try { return !path.IsEmpty() && PortablePaths::ensure(path); }
+ catch (...) { return false; }
 }
 
 String __fastcall CCommon::getLastErrorStr(DWORD err)
@@ -1344,10 +1295,10 @@ int __fastcall CCommon::loadFile(const String name, std::vector <String> &buffer
 	// ******************************
 
 	#if (__BORLANDC__ < 0x0600)
-		FILE *fin = fopen(AnsiString(name).c_str(), "rb");
+		FILE *fin = _wfopen(name.c_str(), L"rb");
 	#else
 		FILE *fin = NULL;
-		int res = fopen_s(&fin, AnsiString(name).c_str(), "rb");
+		int res = _wfopen_s(&fin, name.c_str(), L"rb");
 		if (res != 0 || fin == NULL)
 		{
 			if (fin != NULL)
@@ -2013,13 +1964,14 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 				else
 					break;
 			}
-			dialog->InitialDir = path;
+			dialog->InitialDir = PortablePaths::dialogDir(false, path);
 
 			Application->NormalizeTopMosts();
 			const bool ok = dialog->Execute();
 			Application->RestoreTopMosts();
 
 			name = dialog->FileName;
+			if (ok) PortablePaths::remember(false, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -2055,7 +2007,7 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 				else
 					break;
 			}
-			dialog->DefaultFolder = path;
+			dialog->DefaultFolder = PortablePaths::dialogDir(false, path);
 
 			dialog->OkButtonLabel = "Load file";
 
@@ -2064,6 +2016,7 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 			Application->RestoreTopMosts();
 
 			name = dialog->FileName;
+			if (ok) PortablePaths::remember(false, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -2543,7 +2496,7 @@ bool __fastcall CCommon::saveSParams(std::vector <t_data_point> &points, int num
 				else
 					break;
 			}
-			dialog->InitialDir = path;
+			dialog->InitialDir = PortablePaths::dialogDir(true, path);
 
 			dialog->FileName = ExtractFileName(name);
 
@@ -2552,6 +2505,7 @@ bool __fastcall CCommon::saveSParams(std::vector <t_data_point> &points, int num
 			Application->RestoreTopMosts();
 
 			name = dialog->FileName;
+			if (ok) PortablePaths::remember(true, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -2584,7 +2538,7 @@ bool __fastcall CCommon::saveSParams(std::vector <t_data_point> &points, int num
 				else
 					break;
 			}
-			dialog->DefaultFolder = path;
+			dialog->DefaultFolder = PortablePaths::dialogDir(true, path);
 
 			dialog->FileName = ExtractFileName(name);
 
@@ -2595,6 +2549,7 @@ bool __fastcall CCommon::saveSParams(std::vector <t_data_point> &points, int num
 			Application->RestoreTopMosts();
 
 			name = dialog->FileName;
+			if (ok) PortablePaths::remember(true, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -2720,13 +2675,14 @@ String __fastcall CCommon::loadCSV(std::vector <t_data_point> &points, String fi
 				else
 					break;
 			}
-			dialog->InitialDir = path;
+			dialog->InitialDir = PortablePaths::dialogDir(false, path);
 
 			Application->NormalizeTopMosts();
 			const bool ok = dialog->Execute();
 			Application->RestoreTopMosts();
 
 			name = dialog->FileName;
+			if (ok) PortablePaths::remember(false, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -2760,7 +2716,7 @@ String __fastcall CCommon::loadCSV(std::vector <t_data_point> &points, String fi
 				else
 					break;
 			}
-			dialog->DefaultFolder = path;
+			dialog->DefaultFolder = PortablePaths::dialogDir(false, path);
 
 			dialog->OkButtonLabel = "Load file";
 
@@ -2769,6 +2725,7 @@ String __fastcall CCommon::loadCSV(std::vector <t_data_point> &points, String fi
 			Application->RestoreTopMosts();
 
 			name = dialog->FileName;
+			if (ok) PortablePaths::remember(false, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -3061,7 +3018,7 @@ bool __fastcall CCommon::saveCSV(std::vector <t_data_point> &points, const int c
 				else
 					break;
 			}
-			dialog->InitialDir = path;
+			dialog->InitialDir = PortablePaths::dialogDir(true, path);
 
 			dialog->FileName = ExtractFileName(name);
 
@@ -3070,6 +3027,7 @@ bool __fastcall CCommon::saveCSV(std::vector <t_data_point> &points, const int c
 			Application->RestoreTopMosts();
 
 			name = dialog->FileName;
+			if (ok) PortablePaths::remember(true, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -3103,7 +3061,7 @@ bool __fastcall CCommon::saveCSV(std::vector <t_data_point> &points, const int c
 				else
 					break;
 			}
-			dialog->DefaultFolder = path;
+			dialog->DefaultFolder = PortablePaths::dialogDir(true, path);
 
 			dialog->FileName = name;
 
@@ -3114,6 +3072,7 @@ bool __fastcall CCommon::saveCSV(std::vector <t_data_point> &points, const int c
 			Application->RestoreTopMosts();
 
 			name = dialog->FileName;
+			if (ok) PortablePaths::remember(true, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -3234,13 +3193,14 @@ String __fastcall CCommon::loadCalibrationFile(String filename, std::vector <t_c
 				else
 					break;
 			}
-			dialog->InitialDir = path;
+			dialog->InitialDir = PortablePaths::dialogDir(false, path);
 
 			Application->NormalizeTopMosts();
 			const bool ok = dialog->Execute();
 			Application->RestoreTopMosts();
 
 			filename = dialog->FileName;
+			if (ok) PortablePaths::remember(false, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -3301,7 +3261,7 @@ String __fastcall CCommon::loadCalibrationFile(String filename, std::vector <t_c
 				else
 					break;
 			}
-			dialog->DefaultFolder = path;
+			dialog->DefaultFolder = PortablePaths::dialogDir(false, path);
 
 			dialog->FileName = "";
 
@@ -3314,6 +3274,7 @@ String __fastcall CCommon::loadCalibrationFile(String filename, std::vector <t_c
 			Application->RestoreTopMosts();
 
 			filename = dialog->FileName;
+			if (ok) PortablePaths::remember(false, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -3538,7 +3499,7 @@ String __fastcall CCommon::saveCalibrationFile(String filename, std::vector <t_c
 				else
 					break;
 			}
-			dialog->InitialDir = path;
+			dialog->InitialDir = PortablePaths::dialogDir(true, path);
 
 			dialog->FileName = ExtractFileName(filename);
 
@@ -3547,6 +3508,7 @@ String __fastcall CCommon::saveCalibrationFile(String filename, std::vector <t_c
 			Application->RestoreTopMosts();
 
 			filename = dialog->FileName;
+			if (ok) PortablePaths::remember(true, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -3604,7 +3566,7 @@ String __fastcall CCommon::saveCalibrationFile(String filename, std::vector <t_c
 				else
 					break;
 			}
-			dialog->DefaultFolder = path;
+			dialog->DefaultFolder = PortablePaths::dialogDir(true, path);
 
 			dialog->FileName = ExtractFileName(filename);
 
@@ -3615,6 +3577,7 @@ String __fastcall CCommon::saveCalibrationFile(String filename, std::vector <t_c
 			Application->RestoreTopMosts();
 
 			filename = dialog->FileName;
+			if (ok) PortablePaths::remember(true, dialog->FileName);
 			dialog->Free();
 
 			if (!ok)
@@ -3751,13 +3714,15 @@ void __fastcall CCommon::saveBitmap(Graphics::TBitmap *bm, String ID, String dia
 
 		dialog->Title = dialog_title.IsEmpty() ? String("Save image ..") : dialog_title;
 		dialog->FileName = filename;
+		dialog->InitialDir = PortablePaths::dialogDir(true);
 
 		Application->NormalizeTopMosts();
 		const bool ok = dialog->Execute();
 		Application->RestoreTopMosts();
 
 		filename = imageSaveFilename(dialog->FileName, dialog->FilterIndex);
-		dialog->Free();
+		if (ok) PortablePaths::remember(true, dialog->FileName);
+			dialog->Free();
 
 		if (!ok || !confirmSaveFilename(filename))
 			return;

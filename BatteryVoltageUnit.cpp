@@ -24,6 +24,7 @@
 
 #include "BatteryVoltageUnit.h"
 #include "common.h"
+#include "PortablePaths.h"
 #include "Settings.h"
 #include "DataUnit.h"
 
@@ -681,7 +682,9 @@ void __fastcall TBatteryVoltageForm::saveImage(const bool to_clipboard)
 	SaveDialog1->FileName = filename;
 
 	Application->NormalizeTopMosts();
+	SaveDialog1->InitialDir = PortablePaths::dialogDir(true);
 	const bool ok = SaveDialog1->Execute();
+	if (ok) PortablePaths::remember(true, SaveDialog1->FileName);
 	Application->RestoreTopMosts();
 
 	if (!ok)

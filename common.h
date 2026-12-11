@@ -66,7 +66,7 @@ class CCommon
 
 		bool __fastcall GetBuildInfo(String filename, TVersion *version);
 
-		bool __fastcall createPath(const char *path);
+		bool __fastcall createPath(const String path);
 
 		String __fastcall getLastErrorStr(DWORD err);
 		int __fastcall getLastErrorStr(DWORD err, void *err_str, int max_size);

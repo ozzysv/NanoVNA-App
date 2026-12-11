@@ -18,6 +18,8 @@
 
 #pragma hdrstop
 
+#include "PortablePaths.h"
+
 #include "GraphUnit.h"
 #include "Unit1.h"
 #include "DataUnit.h"
@@ -365,7 +367,9 @@ void __fastcall TGraphForm::saveBitmap(Graphics::TBitmap *bm, String ID, String 
 	SaveDialog1->FileName = filename;
 
 	Application->NormalizeTopMosts();
+	SaveDialog1->InitialDir = PortablePaths::dialogDir(true);
 	const bool ok = SaveDialog1->Execute();
+	if (ok) PortablePaths::remember(true, SaveDialog1->FileName);
 	Application->RestoreTopMosts();
 
 	if (!ok)

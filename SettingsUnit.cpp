@@ -1385,7 +1385,7 @@ void __fastcall TSettingsForm::SelectRecordPathBitBtnClick(TObject *Sender)
 	// if the current path doesn't currently exist the OS's directory dialog box takes well away from this directory :(
 	// so create the directory to stop it doing so - even if only temporary
 	if (!path_exists)
-		common.createPath(AnsiString(path).c_str());
+		common.createPath(path);
 
 	Application->NormalizeTopMosts();
 	bool ok;

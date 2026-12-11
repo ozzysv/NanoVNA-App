@@ -330,7 +330,7 @@ void __fastcall TCalibrationForm::LoadFileBitBtnClick(TObject *Sender)
 
 	const bool path_exists = DirectoryExists(path);
 	if (!path_exists)
-		common.createPath(AnsiString(path).c_str());
+		common.createPath(path);
 
 	loadCalibration("");
 }
@@ -731,7 +731,7 @@ void __fastcall TCalibrationForm::SelectFilePathBitBtnClick(TObject *Sender)
 	// if the current path doesn't currently exist the OS's directory dialog box takes well away from this directory :(
 	// so create the directory to stop it doing so - even if only temporary
 	if (!path_exists)
-		common.createPath(AnsiString(path).c_str());
+		common.createPath(path);
 
 	Application->NormalizeTopMosts();
 	bool ok;
@@ -1255,7 +1255,7 @@ void __fastcall TCalibrationForm::ExportFilesBitBtnClick(TObject *Sender)
 	// if the current path doesn't currently exist the OS's directory dialog box takes well away from this directory :(
 	// so create the directory to stop it doing so - even if only temporary
 	if (!path_exists)
-		common.createPath(AnsiString(path).c_str());
+		common.createPath(path);
 
 	bool ok;
 
@@ -1286,7 +1286,7 @@ void __fastcall TCalibrationForm::ExportFilesBitBtnClick(TObject *Sender)
 	path = IncludeTrailingPathDelimiter(path);
 
 	if (!DirectoryExists(path))
-		common.createPath(AnsiString(path).c_str());
+		common.createPath(path);
 
 	std::vector <t_data_point> points(m_calibration.point.size());
 	for (unsigned int i = 0; i < m_calibration.point.size(); i++)
@@ -1381,7 +1381,7 @@ void __fastcall TCalibrationForm::SaveFileBitBtnClick(TObject *Sender)
 
 	const bool path_exists = DirectoryExists(path);
 	if (!path_exists)
-		common.createPath(AnsiString(path).c_str());
+		common.createPath(path);
 
 	String filename = path + name + ".cal";
 	filename = common.saveCalibrationFile(filename, m_calibration.point, false);
@@ -1406,7 +1406,7 @@ void __fastcall TCalibrationForm::SaveAsFileBitBtnClick(TObject *Sender)
 
 	const bool path_exists = DirectoryExists(path);
 	if (!path_exists)
-		common.createPath(AnsiString(path).c_str());
+		common.createPath(path);
 
 	String filename;
 	if (!m_calibration.name.IsEmpty())

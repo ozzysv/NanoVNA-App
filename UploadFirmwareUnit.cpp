@@ -13,6 +13,7 @@
 #include "DataUnit.h"
 #include "Unit1.h"
 #include "common.h"
+#include "PortablePaths.h"
 #include "Settings.h"
 
 //#include <initguid.h>
@@ -618,7 +619,9 @@ void __fastcall TUploadFirmwareForm::saveData(std::vector <uint8_t> &data, Strin
 	SaveDialog1->FileName = filename;
 
 	Application->NormalizeTopMosts();
+	SaveDialog1->InitialDir = PortablePaths::dialogDir(true);
 	const bool ok = SaveDialog1->Execute();
+	if (ok) PortablePaths::remember(true, SaveDialog1->FileName);
 	Application->RestoreTopMosts();
 
 	if (!ok)
@@ -2350,7 +2353,9 @@ void __fastcall TUploadFirmwareForm::OpenFileBitBtnClick(TObject *Sender)
 		return;
 
 	Application->NormalizeTopMosts();
+	OpenDialog1->InitialDir = PortablePaths::dialogDir(false);
 	const bool ok = OpenDialog1->Execute();
+	if (ok) PortablePaths::remember(false, OpenDialog1->FileName);
 	Application->RestoreTopMosts();
 
 	if (!ok)

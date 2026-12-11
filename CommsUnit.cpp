@@ -13,6 +13,7 @@
 #include "Unit1.h"
 #include "DataUnit.h"
 #include "common.h"
+#include "PortablePaths.h"
 #include "Settings.h"
 
 #pragma package(smart_init)
@@ -418,24 +419,26 @@ void __fastcall TCommsForm::SaveButtonClick(TObject *Sender)
 	if (Memo1->Text.IsEmpty())
 		return;
 
-	AnsiString filename = data_unit.m_vna_data.name.LowerCase() + "_commands_" + FormatDateTime("yyyy-mm-dd_hh-nn-ss", Now()) + ".txt";
+	String filename = data_unit.m_vna_data.name.LowerCase() + "_commands_" + FormatDateTime("yyyy-mm-dd_hh-nn-ss", Now()) + ".txt";
 
 	filename = common.cleanFilename(filename, false, true);
 
 	SaveDialog1->FileName = filename;
 
 	Application->NormalizeTopMosts();
+	SaveDialog1->InitialDir = PortablePaths::dialogDir(true);
 	const bool ok = SaveDialog1->Execute();
+	if (ok) PortablePaths::remember(true, SaveDialog1->FileName);
 	Application->RestoreTopMosts();
 
 	if (!ok)
 		return;
 
 	#if (__BORLANDC__ < 0x0600)
-		FILE *fout = fopen(filename.c_str(), "wt");
+		FILE *fout = _wfopen(SaveDialog1->FileName.c_str(), L"wt");
 	#else
 		FILE *fout = NULL;
-		int res = fopen_s(&fout, filename.c_str(), "wt");
+		int res = _wfopen_s(&fout, SaveDialog1->FileName.c_str(), L"wt");
 		if (res != 0 || !fout)
 		{
 			if (fout)
@@ -673,7 +676,7 @@ void __fastcall TCommsForm::CommandEditEnter(TObject *Sender)
 
 void __fastcall TCommsForm::loadCommandHistory()
 {
-	const String filename = ExtractFilePath(Application->ExeName) + VNA_COMMS_COMMAND_HISTORY_FILENAME;
+	const String filename = PortablePaths::folder("Commands") + VNA_COMMS_COMMAND_HISTORY_FILENAME;
 
 	std::vector <String> cmds;
 
@@ -686,13 +689,13 @@ void __fastcall TCommsForm::loadCommandHistory()
 
 void __fastcall TCommsForm::saveCommandHistory()
 {
-	const String filename = ExtractFilePath(Application->ExeName) + VNA_COMMS_COMMAND_HISTORY_FILENAME;
+	const String filename = PortablePaths::folder("Commands") + VNA_COMMS_COMMAND_HISTORY_FILENAME;
 	common.saveFile(filename, m_command_history);
 }
 
 void __fastcall TCommsForm::loadUserCommands()
 {
-	const String path = ExtractFilePath(Application->ExeName);
+	const String path = PortablePaths::folder("Commands");
 
 	for (unsigned int i = 0; i < VNA_MAX_USER_COMMANDS; i++)
 	{
@@ -748,7 +751,7 @@ void __fastcall TCommsForm::loadUserCommands()
 
 void __fastcall TCommsForm::saveUserCommands()
 {
-	const String path = ExtractFilePath(Application->ExeName);
+	const String path = PortablePaths::folder("Commands");
 
 	for (unsigned int i = 0; i < VNA_MAX_USER_COMMANDS; i++)
 	{

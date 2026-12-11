@@ -12,6 +12,7 @@
 #include "DataUnit.h"
 #include "Unit1.h"
 #include "common.h"
+#include "PortablePaths.h"
 #include "Settings.h"
 
 #pragma package(smart_init)
@@ -971,7 +972,9 @@ void __fastcall TUploadFirmwareV2Form::OpenFileBitBtnClick(TObject *Sender)
 		return;
 
 	Application->NormalizeTopMosts();
+	OpenDialog1->InitialDir = PortablePaths::dialogDir(false);
 	const bool ok = OpenDialog1->Execute();
+	if (ok) PortablePaths::remember(false, OpenDialog1->FileName);
 	Application->RestoreTopMosts();
 	if (!ok)
 		return;

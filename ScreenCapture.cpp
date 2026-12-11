@@ -23,6 +23,7 @@
 #include "Unit1.h"
 #include "DataUnit.h"
 #include "common.h"
+#include "PortablePaths.h"
 #include "Settings.h"
 
 #pragma package(smart_init)
@@ -305,7 +306,9 @@ void __fastcall TVNAScreenCaptureForm::saveBitmap(Graphics::TBitmap *bm, String 
 	SaveDialog1->FileName = filename;
 
 	Application->NormalizeTopMosts();
+	SaveDialog1->InitialDir = PortablePaths::dialogDir(true);
 	const bool ok = SaveDialog1->Execute();
+	if (ok) PortablePaths::remember(true, SaveDialog1->FileName);
 	Application->RestoreTopMosts();
 
 	if (!ok)

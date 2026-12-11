@@ -64,3 +64,5 @@ are not reported as a finite rejection bandwidth.
 1.2.6: Display-only frequency navigation for wheel and axis drag, local vertical ranges by graph slot and graph window. Exact-input cache for automatic filter results. Touchstone loader validates numeric fields, sorts frequencies and rejects duplicate rounded Hz. Native VCL window positioning for separate graph window. Legacy 5-column S2P accepted; S12/S22 not imported by existing reader. No changes to calibration or offline scan settings. Windows/VCL verification pending.
 
 1.2.7: Active Live/m1-m4 buttons have a green interior and black text only in Amethyst Kamri. Native VCL painting, controls and event handlers retained. Windows UI verification pending.
+
+1.2.8: Portable data folders, non-destructive legacy migration, relative internal paths, Unicode file operations, INI backup, remembered file dialogs. libusb unchanged. See PORTABLE_README.md.

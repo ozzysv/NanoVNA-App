@@ -19,6 +19,7 @@
 #include "Settings.h"
 #include "Unit1.h"
 #include "common.h"
+#include "PortablePaths.h"
 
 //#pragma package(smart_init)
 
@@ -110,7 +111,7 @@ CSettings::CSettings()
 //		if (::GetUserNameA(username, &size) != FALSE && size > 1)
 //			m_settings_filename = ChangeFileExt(Application->ExeName, "_" + String(username) + ".ini");
 //		else
-			m_settings_filename = ChangeFileExt(Application->ExeName, ".ini");
+			m_settings_filename = PortablePaths::settingsFile();
 	}
 
 	//m_field_sep   = ',';
@@ -127,9 +128,9 @@ CSettings::CSettings()
 //		m_graph_font->Quality = TFontQuality::fqAntialiased;	//
 	}
 
-	setRecordFolder(ExtractFilePath(Application->ExeName) + "Recordings\\");
+	setRecordFolder(PortablePaths::folder("Recordings"));
 
-	setCalibrationFolder(ExtractFilePath(Application->ExeName) + "Calibrations\\");
+	setCalibrationFolder(PortablePaths::folder("Calibrations"));
 
 	memset(&m_main_form,            0, sizeof(m_main_form));
 	memset(&m_comms_form,           0, sizeof(m_comms_form));
@@ -227,8 +228,8 @@ CSettings::CSettings()
 //		setDefaultColourScheme(i, styles[i].dark_mode);
 		setDefaultColourScheme(i, true);
 
-	// Default to native Windows chrome, with the existing dark graph palette.
-	m_gui_style_name = "Windows";
+	// Default GUI style for a fresh configuration.
+	m_gui_style_name = "Amethyst Kamri";
 
 	// fetch the current style
 	setColourStyle(TStyleManager::ActiveStyle->Name);
@@ -253,7 +254,7 @@ void __fastcall CSettings::load()
 	std::vector <String> params;	// used with parsing each text line as we go
 
 	// load the entire settiongs file
-	if (common.loadFile(m_settings_filename, lines) <= 0)
+	if (common.loadFile(PortablePaths::readSettingsFile(), lines) <= 0)
 		return;
 
 	m_markers_freq.resize(0);
@@ -571,6 +572,14 @@ void __fastcall CSettings::load()
 				continue;
 			window_pos.showing = (params.size() >= 6) ? (params[5].LowerCase() == "true") ? true : false : false;
 			m_screen_capture_form = window_pos;
+			continue;
+		}
+
+		if (params[0] == "last_open_folder" || params[0] == "last_save_folder")
+		{
+			String p = PortablePaths::absolute(params[1]);
+			if (params[0] == "last_open_folder") PortablePaths::lastOpen() = p;
+			else PortablePaths::lastSave() = p;
 			continue;
 		}
 
@@ -1444,10 +1453,10 @@ void __fastcall CSettings::load()
 		const int to = styleIndex("Windows");
 		if (from >= 0 && to >= 0)
 			m_colour_scheme[to] = m_colour_scheme[from];
-		if (m_gui_style_name.Trim().IsEmpty() ||
-			m_gui_style_name.Trim().LowerCase() == "amethyst kamri")
-			m_gui_style_name = "Windows";
+
 	}
+	if (m_gui_style_name.Trim().IsEmpty())
+		m_gui_style_name = "Amethyst Kamri";
 
 //	setColourStyle(m_gui_style_name);
 
@@ -1472,6 +1481,7 @@ void __fastcall CSettings::save()
 	std::vector <String> buffer;
 
 	buffer.push_back("");
+	buffer.push_back("storage_version 1");
 	buffer.push_back("windows_palette_migrated 1");
 
 	s.printf(L"auto_frequency_range %d %d", (int)autoFrequencyRange, (int)fitFrqAllVisible);
@@ -1567,10 +1577,10 @@ void __fastcall CSettings::save()
 
 	buffer.push_back("");
 
-	s = String("record_folder \"") + m_record_folder + "\"";
+	s = String("record_folder \"") + PortablePaths::stored(m_record_folder) + "\"";
 	buffer.push_back(s);
 
-	s = String("calibration_folder \"") + m_calibration_folder + "\"";
+	s = String("calibration_folder \"") + PortablePaths::stored(m_calibration_folder) + "\"";
 	buffer.push_back(s);
 
 	buffer.push_back("");
@@ -1852,7 +1862,14 @@ void __fastcall CSettings::save()
 		buffer.push_back(s);
 	}
 
-	common.saveFile(m_settings_filename, buffer);
+	if (!PortablePaths::lastOpen().IsEmpty()) buffer.push_back(String("last_open_folder \"")+PortablePaths::stored(PortablePaths::lastOpen())+"\"");
+	if (!PortablePaths::lastSave().IsEmpty()) buffer.push_back(String("last_save_folder \"")+PortablePaths::stored(PortablePaths::lastSave())+"\"");
+	String temp = m_settings_filename + ".tmp";
+	if (common.saveFile(temp, buffer) <= 0) return;
+	if (FileExists(m_settings_filename) && !::CopyFileW(m_settings_filename.c_str(), (m_settings_filename+".bak").c_str(), FALSE)) {
+		DeleteFile(temp); return;
+	}
+	if (!::MoveFileExW(temp.c_str(), m_settings_filename.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) DeleteFile(temp);
 }
 
 void __fastcall CSettings::defaultFreqBands()
@@ -2189,7 +2206,7 @@ void __fastcall CSettings::setRecordFolder(String folder)
 			break;
 		folder = folder.Delete(i, 2).Trim();
 	}
-	m_record_folder = IncludeTrailingPathDelimiter(folder);
+	m_record_folder = IncludeTrailingPathDelimiter(PortablePaths::absolute(folder.IsEmpty()?String("Recordings"):folder));
 }
 
 void __fastcall CSettings::setCalibrationFolder(String folder)
@@ -2202,7 +2219,7 @@ void __fastcall CSettings::setCalibrationFolder(String folder)
 			break;
 		folder = folder.Delete(i, 2).Trim();
 	}
-	m_calibration_folder = IncludeTrailingPathDelimiter(folder);
+	m_calibration_folder = IncludeTrailingPathDelimiter(PortablePaths::absolute(folder.IsEmpty()?String("Calibrations"):folder));
 }
 
 void __fastcall CSettings::clipGraphMinMax(const int graph_type, double &max_val, double &min_val)

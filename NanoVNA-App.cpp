@@ -4,6 +4,7 @@
 #pragma hdrstop
 
 #include <tchar.h>
+#include "PortablePaths.h"
 
 #include <Vcl.Styles.hpp>
 #include <Vcl.Themes.hpp>
@@ -25,10 +26,14 @@ int WINAPI _tWinMain(HINSTANCE, HINSTANCE, LPTSTR, int)
 	try
 	{
 		Application->Initialize();
+		if (!PortablePaths::prepare()) {
+			Application->MessageBox(L"Cannot create or migrate portable data. Move NanoVNA-App to a writable folder and try again.", L"NanoVNA-App", MB_OK | MB_ICONERROR);
+			return 1;
+		}
 		Application->HintPause = 50;
 		Application->HintHidePause = 5000;
 		Application->MainFormOnTaskBar = true;
-		TStyleManager::TrySetStyle("Windows");
+		TStyleManager::TrySetStyle("Amethyst Kamri");
 		Application->Title = "NanoVNA-App";
 		Application->CreateForm(__classid(TForm1), &Form1);
 		Application->CreateForm(__classid(TCommsForm), &CommsForm);

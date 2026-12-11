@@ -34,6 +34,7 @@
 #include "CalibrationUnit.h"
 #include "ScreenCapture.h"
 #include "common.h"
+#include "PortablePaths.h"
 #include "LCMatch.h"
 #include "Calibration.h"
 
@@ -577,7 +578,7 @@ void __fastcall TForm1::FormCreate(TObject *Sender)
 		String windows_ver = common.windowsVer;
 		String local_name  = common.localName;
 
-		common.title = "NanoVNA-App fork ozzysv v1.2.7 (automatic filter markers)";
+		common.title = "NanoVNA-App fork ozzysv v1.2.8 (automatic filter markers)";
 		#ifdef _DEBUG
 			common.title += " (Debug)";
 		#endif
@@ -915,7 +916,7 @@ void __fastcall TForm1::FormClose(TObject *Sender, TCloseAction &Action)
 		String filename;
 		filename.printf(L"mem_%d.s2p", i);
 		//filename.printf(L"mem_%d.csv", i);
-		filename = ExtractFilePath(Application->ExeName) + filename;
+		filename = PortablePaths::folder("Memory") + filename;
 
 		if (!data_unit.m_point_mem[i].empty())
 		{
@@ -932,7 +933,7 @@ void __fastcall TForm1::FormClose(TObject *Sender, TCloseAction &Action)
 
 	{	// save the normalisation memory
 		String filename = "norm.s2p";
-		filename = ExtractFilePath(Application->ExeName) + filename;
+		filename = PortablePaths::folder("Memory") + filename;
 		if (!data_unit.m_point_norm.empty())
 		{
 			common.saveSParams(data_unit.m_point_norm, 4, filename);
@@ -2886,9 +2887,9 @@ void __fastcall TForm1::init()
 	this->Height = settings.mainWindowPos.height;
 
 	if (!settings.calibrationFolder.IsEmpty())
-		common.createPath(AnsiString(settings.calibrationFolder).c_str());
+		common.createPath(settings.calibrationFolder);
 	if (!settings.recordFolder.IsEmpty())
-		common.createPath(AnsiString(settings.recordFolder).c_str());
+		common.createPath(settings.recordFolder);
 
 	InfoPanelToggleSwitch->State = settings.infoPanel ? tssOn : tssOff;
 
@@ -3141,7 +3142,7 @@ void __fastcall TForm1::WMInitGUI(TMessage &msg)
 
 		filename.printf(L"mem_%d.s2p", mem);
 		//filename.printf(L"mem_%d.csv", mem);
-		filename = ExtractFilePath(Application->ExeName) + filename;
+		filename = PortablePaths::folder("Memory") + filename;
 
 		if (!FileExists(filename))
 			continue;
@@ -3192,7 +3193,7 @@ void __fastcall TForm1::WMInitGUI(TMessage &msg)
 	}
 
 	{  // load the normalisation memory back in
-		String filename = ExtractFilePath(Application->ExeName) + "norm.s2p";
+		String filename = PortablePaths::folder("Memory") + "norm.s2p";
 		if (FileExists(filename))
 		{	// read the file in
 			String fn = common.loadSParams(data_unit.m_point_norm, filename);
@@ -3951,7 +3952,7 @@ void __fastcall TForm1::recordDataToFile(std::vector <t_data_point> &points)
 */
 	// *********************
 
-	if (!common.createPath(AnsiString(m_record.folder).c_str()))
+	if (!common.createPath(m_record.folder))
 	{
 		m_record.enabled = false;
 		if (RecordSpeedButton->Down)
@@ -10097,7 +10098,7 @@ void __fastcall TForm1::RecordSpeedButtonMouseDown(TObject *Sender, TMouseButton
 		// if the current path doesn't currently exist the OS's directory dialog box takes well away from this directory :(
 		// so create the directory to stop it doing so - even if only temporary
 		if (!path_exists)
-			common.createPath(AnsiString(path).c_str());
+			common.createPath(path);
 
 		Application->NormalizeTopMosts();
 		bool ok;
