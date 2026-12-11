@@ -125,6 +125,9 @@ class CCommon
 		void __fastcall saveBitmap(Graphics::TBitmap *bm, String ID, String dialog_title, const bool ask_filename);
 
 		String __fastcall cleanFilename(String filename, const bool contains_dir, const bool trim);
+		String __fastcall ensureSaveExtension(String filename, const String extension);
+		String __fastcall imageSaveFilename(String filename, const int filter_index);
+		bool __fastcall confirmSaveFilename(const String filename);
 
 		String __fastcall padLeft(String s, int size);
 		String __fastcall padRight(String s, int size);

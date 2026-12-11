@@ -68,7 +68,7 @@ void __fastcall TGraphForm::FormCreate(TObject *Sender)
 	}
 
 	// stop flicker
-	this->ControlStyle           = this->ControlStyle           << csOpaque;
+	this->ControlStyle           = this->ControlStyle           >> csOpaque;
 	GraphPaintBox->ControlStyle  = GraphPaintBox->ControlStyle  << csOpaque;
 	SaveImageImage->ControlStyle = SaveImageImage->ControlStyle << csOpaque;
 	CopyImageImage->ControlStyle = CopyImageImage->ControlStyle << csOpaque;
@@ -148,167 +148,12 @@ void __fastcall TGraphForm::OnMessage(tagMSG &msg, bool &handled)
 	}
 }
 
-void __fastcall TGraphForm::WMWindowPosChanging(TWMWindowPosChanging &msg)
+void __fastcall TGraphForm::WndProc(TMessage &msg)
 {
-	const int thresh = WINDOW_SNAP;
-
-	if (msg.WindowPos->flags & SWP_STATECHANGED)
-	{
-		if (msg.WindowPos->flags & SWP_FRAMECHANGED)
-		{
-			if (msg.WindowPos->x < 0 && msg.WindowPos->y < 0)
-			{	// Window state is about to change to MAXIMIZED
-				if ((msg.WindowPos->flags & (SWP_SHOWWINDOW | SWP_NOACTIVATE)) == (SWP_SHOWWINDOW | SWP_NOACTIVATE))
-				{	// about to minimize
-					return;
-				}
-				else
-				{	// about to maximize
-					return;
-				}
-			}
-		}
-	}
-
-	if (msg.WindowPos->hwnd != this->Handle || Screen == NULL)
-		return;
-
-	const int dtLeft   = Screen->DesktopRect.left;
-//	const int dtRight  = Screen->DesktopRect.right;
-	const int dtTop    = Screen->DesktopRect.top;
-	const int dtBottom = Screen->DesktopRect.bottom;
-	const int dtWidth  = Screen->DesktopRect.Width();
-	const int dtHeight = Screen->DesktopRect.Height();
-
-//	const int waLeft   = Screen->WorkAreaRect.left;
-//	const int waRight  = Screen->WorkAreaRect.right;
-//	const int waTop    = Screen->WorkAreaRect.top;
-//	const int waBottom = Screen->WorkAreaRect.bottom;
-//	const int waWidth  = Screen->WorkAreaRect.Width();
-//	const int waHeight = Screen->WorkAreaRect.Height();
-
-	int x = msg.WindowPos->x;
-	int y = msg.WindowPos->y;
-	int w = msg.WindowPos->cx;
-	int h = msg.WindowPos->cy;
-
-	for (int i = 0; i < Screen->MonitorCount; i++)
-	{	// sticky screen edges
-		const int mLeft   = Screen->Monitors[i]->WorkareaRect.left;
-		const int mRight  = Screen->Monitors[i]->WorkareaRect.right;
-		const int mTop    = Screen->Monitors[i]->WorkareaRect.top;
-		const int mBottom = Screen->Monitors[i]->WorkareaRect.bottom;
-		const int mWidth  = Screen->Monitors[i]->WorkareaRect.Width();
-		const int mHeight = Screen->Monitors[i]->WorkareaRect.Height();
-
-		if (ABS(x - mLeft) < thresh)
-				  x = mLeft;			// stick left to left side
-		else
-		if (ABS((x + w) - mRight) < thresh)
-					x = mRight - w;	// stick right to right side
-
-		if (ABS(y - mTop) < thresh)
-				  y = mTop;				// stick top to top side
-		else
-		if (ABS((y + h) - mBottom) < thresh)
-					y = mBottom - h;	// stick bottom to bottm side
-
-		// stick the right side to the right side of the screen if the left side is stuck to the left side of the screen
-		if (x == mLeft)
-			if ((w >= (mWidth - thresh)) && (w <= (mWidth + thresh)))
-				w = mWidth;
-
-		// stick the bottom to the bottom of the screen if the top is stuck to the top of the screen
-		if (y == mTop)
-			if ((h >= (mHeight - thresh)) && (h <= (mHeight + thresh)))
-				h = mHeight;
-	}
-/*
-	{	// sticky screen edges
-		if (ABS(x - waLeft) < thresh)
-			x = waLeft;			// stick left to left side
-		else
-		if (ABS((x + w) - waRight) < thresh)
-			x = waRight - w;	// stick right to right side
-
-		if (ABS(y - waTop) < thresh)
-			y = waTop;			// stick top to top side
-		else
-		if (ABS((y + h) - waBottom) < thresh)
-			y = waBottom - h;	// stick bottom to bottm side
-
-		// stick the right side to the right side of the screen if the left side is stuck to the left side of the screen
-		if (x == waLeft)
-			if ((w >= (waWidth - thresh)) && (w <= (waWidth + thresh)))
-				w = waWidth;
-
-		// stick the bottom to the bottom of the screen if the top is stuck to the top of the screen
-		if (y == waTop)
-			if ((h >= (waHeight - thresh)) && (h <= (waHeight + thresh)))
-				h = waHeight;
-	}
-*/
-	// limit minimum size
-	if (w < Constraints->MinWidth)
-		 w = Constraints->MinWidth;
-	if (h < Constraints->MinHeight)
-		 h = Constraints->MinHeight;
-
-	// limit maximum size
-	if (w > Constraints->MaxWidth && Constraints->MaxWidth > Constraints->MinWidth)
-		 w = Constraints->MaxWidth;
-	if (h > Constraints->MaxHeight && Constraints->MaxHeight > Constraints->MinHeight)
-		 h = Constraints->MaxHeight;
-
-	// limit maximum size
-	if (w > dtWidth)
-		 w = dtWidth;
-	if (h > dtHeight)
-		 h = dtHeight;
-/*
-	if (Application->MainForm && this != Application->MainForm)
-	{	// stick to our main form sides
-		const TRect rect = Application->MainForm->BoundsRect;
-
-		if (ABS(x - rect.left) < thresh)
-			x = rect.left;			// stick to left to left side
-		else
-		if (ABS((x + w) - rect.left) < thresh)
-			x = rect.left - w;	// stick right to left side
-		else
-		if (ABS(x - rect.right) < thresh)
-			x = rect.right;		// stick to left to right side
-		else
-		if (ABS((x + w) - rect.right) < thresh)
-			x = rect.right - w;	// stick to right to right side
-
-		if (ABS(y - rect.top) < thresh)
-			y = rect.top;			// stick top to top side
-		else
-		if (ABS((y + h) - rect.top) < thresh)
-			y = rect.top - h;		// stick bottom to top side
-		else
-		if (ABS(y - rect.bottom) < thresh)
-			y = rect.bottom;		// stick top to bottom side
-		else
-		if (ABS((y + h) - rect.bottom) < thresh)
-			y = rect.bottom - h;	// stick bottom to bottom side
-	}
-*/
-	// stop it completely leaving the desktop area
-	if (x < (dtLeft - Width + (dtWidth / 15)))
-		 x =  dtLeft - Width + (dtWidth / 15);
-	if (x > (dtWidth - (Screen->Width / 15)))
-		 x =  dtWidth - (Screen->Width / 15);
-	if (y < dtTop)
-		 y = dtTop;
-	if (y > (dtBottom - (dtHeight / 10)))
-		 y =  dtBottom - (dtHeight / 10);
-
-	msg.WindowPos->x  = x;
-	msg.WindowPos->y  = y;
-	msg.WindowPos->cx = w;
-	msg.WindowPos->cy = h;
+    const bool resized = msg.Msg == WM_SIZE && (msg.WParam == SIZE_RESTORED || msg.WParam == SIZE_MAXIMIZED);
+    TForm::WndProc(msg);
+    if (resized && HandleAllocated() && !::IsIconic(this->Handle))
+        ::RedrawWindow(this->Handle, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
 }
 
 void __fastcall TGraphForm::FormClose(TObject *Sender, TCloseAction &Action)
@@ -516,6 +361,7 @@ void __fastcall TGraphForm::saveBitmap(Graphics::TBitmap *bm, String ID, String 
 	filename = common.cleanFilename(filename, false, true);
 
 	SaveDialog1->Title    = dialog_title.IsEmpty() ? String("Save the image too ..") : dialog_title;
+	SaveDialog1->DefaultExt = "";
 	SaveDialog1->FileName = filename;
 
 	Application->NormalizeTopMosts();
@@ -525,7 +371,9 @@ void __fastcall TGraphForm::saveBitmap(Graphics::TBitmap *bm, String ID, String 
 	if (!ok)
 		return;
 
-	filename = SaveDialog1->FileName;
+	filename = common.imageSaveFilename(SaveDialog1->FileName, SaveDialog1->FilterIndex);
+	if (!common.confirmSaveFilename(filename))
+		return;
 
 	String ext = ExtractFileExt(filename).LowerCase();
 
@@ -751,6 +599,8 @@ void __fastcall TGraphForm::saveImage(const bool to_clipboard)
 void __fastcall TGraphForm::GraphPaintBoxMouseDown(TObject *Sender, TMouseButton Button,
 			 TShiftState Shift, int X, int Y)
 {
+    if(Button==mbMiddle) {int g=graphs.viewGraphAt(X,Y); if(g>=0 && g<MAX_GRAPHS && graphs.viewPanStart(g,m_graph_type,X,Y)) {GraphPaintBox->Invalidate(); if (Application->MainForm) ::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0); return;}}
+
 	TPaintBox *pb = dynamic_cast<TPaintBox *>(Sender);
 	if (pb == NULL)
 		return;
@@ -775,7 +625,12 @@ void __fastcall TGraphForm::GraphPaintBoxMouseDown(TObject *Sender, TMouseButton
 			graphs.m_mouse.graph_scale_pos_drag = graphs.m_mouse.graph_scale_pos;
 			graphs.m_mouse.graph_v_scale_drag   = graph;
 
-			if (graphs.isFrequencyGraph(graph_type) || graphs.isTDRGraph(graph_type))
+			if (graphs.isFrequencyGraph(graph_type))
+            {
+                graphs.m_mouse.down_min=graphs.viewRenderedMin[graph];
+                graphs.m_mouse.down_max=graphs.viewRenderedMax[graph];
+            }
+            else if (graphs.isTDRGraph(graph_type))
 			{
 				if (graphs.m_mouse.down_y >= 0)
 				{
@@ -952,6 +807,8 @@ void __fastcall TGraphForm::GraphPaintBoxMouseDown(TObject *Sender, TMouseButton
 void __fastcall TGraphForm::GraphPaintBoxMouseUp(TObject *Sender, TMouseButton Button,
 			 TShiftState Shift, int X, int Y)
 {
+    if(Button==mbMiddle) {graphs.viewPanEnd(); GraphPaintBox->Invalidate(); if (Application->MainForm) ::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0); return;}
+
 	TPaintBox *pb = dynamic_cast<TPaintBox *>(Sender);
 	if (pb == NULL)
 		return;
@@ -1013,6 +870,8 @@ void __fastcall TGraphForm::GraphPaintBoxMouseUp(TObject *Sender, TMouseButton B
 void __fastcall TGraphForm::GraphPaintBoxMouseMove(TObject *Sender, TShiftState Shift,
 			 int X, int Y)
 {
+    if(graphs.viewPanMove(X,Y,Shift.Contains(ssMiddle))) {GraphPaintBox->Invalidate(); if (Application->MainForm) ::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0); return;}
+
 	TPaintBox *pb = dynamic_cast<TPaintBox *>(Sender);
 	if (pb == NULL)
 		return;
@@ -1374,7 +1233,17 @@ void __fastcall TGraphForm::GraphPaintBoxMouseMove(TObject *Sender, TShiftState 
 		const int graph      = graphs.m_mouse.graph_v_scale_drag;
 		const int graph_type = m_graph_type;
 
-		if (graphs.isFrequencyGraph(graph_type) || graphs.isTDRGraph(graph_type))
+		if (graphs.isFrequencyGraph(graph_type))
+        {
+            double low=graphs.m_mouse.down_min, high=graphs.m_mouse.down_max;
+            if(graphs.m_graph_pos[graph].gh>0 && high>low) {
+                const double dy=double(graphs.m_mouse.y-graphs.m_mouse.down_y)*(high-low)/graphs.m_graph_pos[graph].gh;
+                if(pos<=1) high+=dy;
+                if(pos>=1) low+=dy;
+                graphs.viewSetYRange(graph,graph_type,low,high);
+            }
+        }
+        else if (graphs.isTDRGraph(graph_type))
 		{
 			t_graph_setting *gs = &settings.m_graph_setting[graph_type];
 
@@ -1567,8 +1436,7 @@ void __fastcall TGraphForm::GraphPaintBoxMouseMove(TObject *Sender, TShiftState 
 					break;
 			}
 
-			if (Form1)
-				Form1->setStartStopHz(I64ROUND(start_Hz), I64ROUND(stop_Hz), false);
+			CGraphs::viewSetFrequencyRange(start_Hz, stop_Hz);
 		}
 		else
 		if (graphs.isSmithGraph(graph_type) || graphs.isAdmittanceGraph(graph_type) || graphs.isPolarGraph(graph_type))
@@ -1747,6 +1615,13 @@ void __fastcall TGraphForm::GraphPaintBoxPaint(TObject *Sender)
 
 void __fastcall TGraphForm::GraphPaintBoxDblClick(TObject *Sender)
 {
+    if (::GetKeyState(VK_MBUTTON) < 0) {
+        CGraphs::resetViewZoom(); graphs.viewPanEnd();
+        GraphPaintBox->Invalidate();
+        if (Application->MainForm) ::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
+        return;
+    }
+
 	if (Form1)
 	{
 		if (graphs.m_mouse.marker_index >= 0)
@@ -1787,6 +1662,19 @@ void __fastcall TGraphForm::FormMouseEnter(TObject *Sender)
 void __fastcall TGraphForm::FormMouseWheel(TObject *Sender, TShiftState Shift,
           int WheelDelta, TPoint &MousePos, bool &Handled)
 {
+    // Cursor anchored display-only zoom in the plot (and over its frequency axis).
+    if (WheelDelta != 0 && GraphPaintBox && GraphPaintBox->Visible) {
+        TPoint vp=GraphPaintBox->ScreenToClient(MousePos);
+        int g=graphs.viewGraphAt(vp.x,vp.y);
+        bool axisY=false;
+        if(vp.x<0 || vp.y<0 || vp.x>=GraphPaintBox->Width || vp.y>=GraphPaintBox->Height) return;
+        if(g<0 && graphs.m_mouse.graph_h_scale>=0) g=graphs.m_mouse.graph_h_scale;
+        if(g<0 && graphs.m_mouse.graph_v_scale>=0) {g=graphs.m_mouse.graph_v_scale;axisY=true;}
+        if(g>=0 && g<MAX_GRAPHS && graphs.viewWheel(g,m_graph_type,vp.x,vp.y,WheelDelta,axisY || Shift.Contains(ssCtrl),Shift.Contains(ssShift))) {
+            Handled=true; GraphPaintBox->Invalidate(); if (Application->MainForm) ::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0); return;
+        }
+    }
+
 	TPoint pos = ScreenToClient(MousePos);
 
 	TControl *control = ControlAtPos(pos, false, true, true);
@@ -1820,59 +1708,12 @@ void __fastcall TGraphForm::FormMouseWheel(TObject *Sender, TShiftState Shift,
 		}
 	}
 	else
-	if (graphs.m_mouse.graph_h_scale >= 0)
-	{	// h-scale zoom
-		//const int graph      = graphs.m_mouse.graph_h_scale;
-		const int graph_type = m_graph_type;
-
-		if (graphs.isFrequencyGraph(graph_type))
-		{
-			if (WheelDelta != 0)
-			{	// zoom frequency in/out
-
-				const double scale = (WheelDelta < 0) ? 1.2 : (WheelDelta > 0) ? 1.0 / 1.2 : 0;
-
-				int64_t center_Hz = data_unit.m_freq_center_Hz;
-				int64_t span_Hz   = I64ROUND(data_unit.m_freq_span_Hz * scale);
-
-				int64_t start_Hz = center_Hz - (span_Hz / 2);
-				int64_t stop_Hz  = center_Hz + (span_Hz / 2);
-
-				if (start_Hz < min_Hz)
-					span_Hz = (center_Hz - min_Hz) * 2;
-				if (stop_Hz > max_Hz)
-					span_Hz = (max_Hz - center_Hz) * 2;
-
-				if (span_Hz < 10000)
-					span_Hz = 10000;
-
-				span_Hz = I64ROUND((double)span_Hz / 1000) * 1000;	// 1kHz rounding
-
-				start_Hz = center_Hz - (span_Hz / 2);
-				stop_Hz  = center_Hz + (span_Hz / 2);
-
-				if (Form1)
-					Form1->setStartStopHz(start_Hz, stop_Hz, false);
-
-				GraphPaintBox->Refresh();
-			}
-		}
-		else
-		if (graphs.isSmithGraph(graph_type) || graphs.isAdmittanceGraph(graph_type) || graphs.isPolarGraph(graph_type))
-		{
-		}
-		else
-		if (graphs.isTDRGraph(graph_type))
-		{
-		}
-	}
-	else
 	if (graphs.m_mouse.graph_v_scale >= 0)
 	{	// v-scale zoom
 		const int graph      = graphs.m_mouse.graph_v_scale;
 		const int graph_type = settings.graphType[graph];
 
-		if (graphs.isFrequencyGraph(graph_type) || graphs.isTDRGraph(graph_type))
+		if (graphs.isTDRGraph(graph_type))
 		{
 			if (WheelDelta != 0)
 			{	// zoom level in/out
@@ -1968,8 +1809,17 @@ void __fastcall TGraphForm::MenuItemChangeGraphTypeClick(TObject *Sender)
 	GraphPaintBox->Invalidate();
 }
 
+#include "AutoFilterMenu.h"
+
+void __fastcall TGraphForm::AutoFilterClick(TObject *Sender)
+{
+	afAction(Sender);
+	GraphPaintBox->Invalidate();
+}
+
 void __fastcall TGraphForm::GraphPopupMenuPopup(TObject *Sender)
 {
+	afPopulate(afGetRoot(GraphPopupMenu, Showminmarker1), AutoFilterClick);
 	m_popup_menu_mouse_Hz     = graphs.m_mouse.Hz;
 	m_popup_menu_mouse_marker = graphs.m_mouse.marker_index;
 	m_popup_menu_mouse_graph  = graphs.m_mouse.graph;

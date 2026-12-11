@@ -145,6 +145,7 @@ __published:	// IDE-managed Components
 
 
 private:	// User declarations
+	void __fastcall AutoFilterClick(TObject *Sender);
 	Gdiplus::GdiplusStartupInput gdiplusStartupInput;
 	ULONG_PTR                    gdiplusToken;
 
@@ -171,7 +172,7 @@ private:	// User declarations
 	CGraphs graphs;
 
 	void __fastcall OnMessage(tagMSG &msg, bool &handled);
-	void __fastcall WMWindowPosChanging(TWMWindowPosChanging &msg);
+
 
 	void __fastcall saveBitmap(Graphics::TBitmap *bm, String ID, String dialog_title);
 	void __fastcall saveImage(const bool to_clipboard);
@@ -184,11 +185,7 @@ private:	// User declarations
 
 protected:
 
-	#pragma option push -vi-
-	BEGIN_MESSAGE_MAP
-		VCL_MESSAGE_HANDLER(WM_WINDOWPOSCHANGING, TWMWindowPosMsg, WMWindowPosChanging);
-	END_MESSAGE_MAP(TForm)
-	#pragma option pop
+	void __fastcall WndProc(TMessage &msg);
 
 public:		// User declarations
 	__fastcall TGraphForm(TComponent* Owner, TWinControl *parent = NULL);

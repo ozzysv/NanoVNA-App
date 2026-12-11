@@ -102,6 +102,8 @@ CSettings settings;
 
 CSettings::CSettings()
 {
+	autoFilterMode = 0; autoFilterMem = -1; autoFilterLevelMilli = 3000; autoFilterRelative = true;
+	autoFrequencyRange = true; fitFrqAllVisible = false;
 	{
 //		char username[64];
 //		DWORD size = sizeof(username);
@@ -225,6 +227,9 @@ CSettings::CSettings()
 //		setDefaultColourScheme(i, styles[i].dark_mode);
 		setDefaultColourScheme(i, true);
 
+	// Default to native Windows chrome, with the existing dark graph palette.
+	m_gui_style_name = "Windows";
+
 	// fetch the current style
 	setColourStyle(TStyleManager::ActiveStyle->Name);
 
@@ -242,6 +247,7 @@ void __fastcall CSettings::load()
 {	// load all the settings from the settings file
 
 	TVersion version;
+	bool windowsPaletteMigrated = false;
 
 	std::vector <String> lines;	// holds all the text lines from the settings file
 	std::vector <String> params;	// used with parsing each text line as we go
@@ -335,6 +341,22 @@ void __fastcall CSettings::load()
 		// ***********************
 		// process the params found in the text line
 
+		if (params[0] == "auto_frequency_range" && params.size() >= 3)
+		{
+			int a, b;
+			if (TryStrToInt(params[1], a) && TryStrToInt(params[2], b))
+			{ autoFrequencyRange = (a != 0); fitFrqAllVisible = (b != 0); }
+			continue;
+		}
+		if (params[0] == "auto_filter" && params.size() >= 5)
+		{
+			int m, mem, level, rel;
+			if (TryStrToInt(params[1], m) && TryStrToInt(params[2], mem) &&
+				TryStrToInt(params[3], level) && TryStrToInt(params[4], rel) &&
+				m >= 0 && m <= 4 && mem >= -1 && mem < MAX_MEMORIES && level >= 100 && level <= 120000)
+			{ autoFilterMode=m; autoFilterMem=mem; autoFilterLevelMilli=level; autoFilterRelative=(rel!=0); }
+			continue;
+		}
 		if (params[0] == "version")
 		{
 			int i;
@@ -1316,6 +1338,12 @@ void __fastcall CSettings::load()
 			continue;
 		}
 
+		if (params[0] == "windows_palette_migrated")
+		{
+			windowsPaletteMigrated = (params[1] == "1");
+			continue;
+		}
+
 		if (params[0] == "colour_scheme")
 		{
 			// colour_scheme 0 0x001c1c1c 0x00303030 0x00c8c8c8 0x00646464 0x00646464 0x00646464 0x005050ff 0x00ffffff 0x008080ff
@@ -1408,6 +1436,19 @@ void __fastcall CSettings::load()
 
 	sortFreqBand();
 
+	// Migrate the old Amethyst graph colours once, without changing other palettes.
+	// After saving, later user edits to Windows colours and GUI style are preserved.
+	if (!windowsPaletteMigrated)
+	{
+		const int from = styleIndex("Amethyst Kamri");
+		const int to = styleIndex("Windows");
+		if (from >= 0 && to >= 0)
+			m_colour_scheme[to] = m_colour_scheme[from];
+		if (m_gui_style_name.Trim().IsEmpty() ||
+			m_gui_style_name.Trim().LowerCase() == "amethyst kamri")
+			m_gui_style_name = "Windows";
+	}
+
 //	setColourStyle(m_gui_style_name);
 
 	{	// do something version related
@@ -1431,7 +1472,12 @@ void __fastcall CSettings::save()
 	std::vector <String> buffer;
 
 	buffer.push_back("");
+	buffer.push_back("windows_palette_migrated 1");
 
+	s.printf(L"auto_frequency_range %d %d", (int)autoFrequencyRange, (int)fitFrqAllVisible);
+	buffer.push_back(s);
+	s.printf(L"auto_filter %d %d %d %d", autoFilterMode, autoFilterMem, autoFilterLevelMilli, (int)autoFilterRelative);
+	buffer.push_back(s);
 	s = "saved " + FormatDateTime("yyyy mm dd hh nn ss", Now());
 	buffer.push_back(s);
 

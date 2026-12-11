@@ -14,6 +14,7 @@
 #include "LCMatch.h"
 #include "spline.h"
 #include "Calibration.h"
+#include "AutoFilter.h"
 
 #pragma package(smart_init)
 
@@ -29,6 +30,132 @@ const float rad_2_deg = 180.0 / M_PI;
 const float deg_2_rad = M_PI / 180.0;
 
 #define NON_LIN_GAMMA
+
+// Shared frequency viewport, separate from the instrument sweep.
+namespace {
+struct ViewRange {
+    int64_t baseLow, baseHigh, low, high;
+    bool active;
+    ViewRange(): baseLow(0), baseHigh(0), low(0), high(0), active(false) {}
+};
+ViewRange viewRange;
+unsigned long viewEpoch = 1;
+void syncViewRange() {
+    if (viewRange.baseLow != data_unit.m_freq_start_Hz || viewRange.baseHigh != data_unit.m_freq_stop_Hz) {
+        viewRange.baseLow = data_unit.m_freq_start_Hz;
+        viewRange.baseHigh = data_unit.m_freq_stop_Hz;
+        viewRange.active = false;
+        ++viewEpoch;
+    }
+}
+int64_t viewStartHz() { syncViewRange(); return viewRange.active ? viewRange.low : data_unit.m_freq_start_Hz; }
+int64_t viewStopHz() { syncViewRange(); return viewRange.active ? viewRange.high : data_unit.m_freq_stop_Hz; }
+int64_t viewSpanHz() { syncViewRange(); return viewRange.active ? viewRange.high-viewRange.low : data_unit.m_freq_span_Hz; }
+int64_t viewCenterHz() { syncViewRange(); return viewRange.active ? viewRange.low+viewSpanHz()/2 : data_unit.m_freq_center_Hz; }
+void setViewRange(double low, double high) {
+    syncViewRange();
+    const double full = double(viewRange.baseHigh)-double(viewRange.baseLow);
+    if (full<=0 || high<=low) return;
+    double span=high-low;
+    if(span>=full) {viewRange.active=false; return;}
+    const double minSpan = full/1000.0 > 1.0 ? full/1000.0 : 1.0;
+    if(span<minSpan) { low -= (minSpan-span)*0.5; span=minSpan; }
+    if(low<viewRange.baseLow) low=double(viewRange.baseLow);
+    if(low+span>viewRange.baseHigh) low=double(viewRange.baseHigh)-span;
+    viewRange.low=I64ROUND(low);
+    viewRange.high=I64ROUND(low+span);
+    if(viewRange.high<=viewRange.low) viewRange.high=viewRange.low+1;
+    viewRange.active=true;
+}
+}
+void CGraphs::resetViewZoom() {
+    syncViewRange(); viewRange.active=false;
+    ++viewEpoch;
+}
+void CGraphs::syncViewY() {
+    syncViewRange();
+    if (viewYEpoch != viewEpoch) {
+        viewYEpoch = viewEpoch;
+        for (int i=0;i<MAX_GRAPHS;++i) { viewYActive[i]=false; viewYType[i]=-1; }
+    }
+}
+void CGraphs::viewSetFrequencyRange(double low,double high) { setViewRange(low,high); }
+int64_t CGraphs::viewFrequencyStart() { return viewStartHz(); }
+int64_t CGraphs::viewFrequencyStop() { return viewStopHz(); }
+void CGraphs::viewSetYRange(int graph,int gt,double low,double high) {
+    syncViewY();
+    if(graph<0 || graph>=MAX_GRAPHS || gt<0 || gt>=GRAPH_TYPE_SIZE || !isFrequencyGraph(gt) || high<=low) return;
+    settings.clipGraphMinMax(gt,high,low);
+    if(high>low) {viewYLow[graph]=low;viewYHigh[graph]=high;viewYActive[graph]=true;viewYType[graph]=gt;}
+}
+int CGraphs::viewGraphAt(int x,int y) {
+    for(int i=0;i<MAX_GRAPHS;++i) {
+        if(m_graph_pos[i].gw>10 && m_graph_pos[i].gh>10 && x>=m_graph_pos[i].gx && x<=m_graph_pos[i].gx+m_graph_pos[i].gw && y>=m_graph_pos[i].gy && y<=m_graph_pos[i].gy+m_graph_pos[i].gh) return i;
+    }
+    return -1;
+}
+bool CGraphs::viewWheel(int graph,int gt,int x,int y,int delta,bool vertical,bool both) {
+    if(graph<0 || graph>=MAX_GRAPHS || gt<0 || gt>=GRAPH_TYPE_SIZE || !isFrequencyGraph(gt) || !delta || m_graph_pos[graph].gw<=10 || m_graph_pos[graph].gh<=10) return false;
+    syncViewY();
+    const double scale=pow(1.2,-double(delta)/120.0);
+    if(!vertical || both) {
+        double t=double(x-m_graph_pos[graph].gx)/m_graph_pos[graph].gw;
+        if(t<0)t=0; if(t>1)t=1;
+        const double low=double(viewStartHz()), high=double(viewStopHz());
+        const double anchor=low+t*(high-low);
+        setViewRange(anchor+(low-anchor)*scale,anchor+(high-anchor)*scale);
+    }
+    if((vertical || both) && viewRenderedValid[graph] && viewGraphType[graph]==gt) {
+        double t=1.0-double(y-m_graph_pos[graph].gy)/m_graph_pos[graph].gh;
+        if(t<0)t=0; if(t>1)t=1;
+        const double low=viewRenderedMin[graph], high=viewRenderedMax[graph];
+        if(high>low) {
+            const double screenFraction=t;
+            // Nonlinear scales use the existing gamma when locating the cursor.
+            if(!viewYActive[graph] && (gt==GRAPH_TYPE_LINMAG_S11 || gt==GRAPH_TYPE_LINMAG_S21 || gt==GRAPH_TYPE_LINMAG_S11S21 || gt==GRAPH_TYPE_IMPEDANCE_S11 || gt==GRAPH_TYPE_QUALITY_FACTOR_S11)) {
+                const double gamma=settings.m_graph_setting[gt].gamma;
+                if(gamma>1) t=pow(t,gamma);
+            }
+            const double anchor=low+t*(high-low);
+            const double span=(high-low)*scale;
+            double a=anchor-screenFraction*span,b=a+span;
+            settings.clipGraphMinMax(gt,b,a);
+            if(b>a) {viewYLow[graph]=a;viewYHigh[graph]=b;viewYActive[graph]=true;viewYType[graph]=gt;}
+        }
+    }
+    return true;
+}
+bool CGraphs::viewPanStart(int graph,int gt,int x,int y) {
+    if(graph<0 || graph>=MAX_GRAPHS || gt<0 || gt>=GRAPH_TYPE_SIZE || !isFrequencyGraph(gt)) return false;
+    const unsigned long now=::GetTickCount();
+    if(viewLastMiddleValid && now-viewLastMiddle<=::GetDoubleClickTime() && abs(x-viewLastX)<=4 && abs(y-viewLastY)<=4) {
+        resetViewZoom();viewDragging=false;viewLastMiddleValid=false;return true;
+    }
+    viewLastMiddleValid=true;viewLastMiddle=now;viewLastX=x;viewLastY=y;
+    viewDragging=true;viewDragGraph=graph;viewDragX=x;viewDragY=y;
+    viewDragLow=double(viewStartHz());viewDragHigh=double(viewStopHz());
+    viewDragMin=viewRenderedMin[graph];viewDragMax=viewRenderedMax[graph];
+    return true;
+}
+bool CGraphs::viewPanMove(int x,int y,bool middleDown) {
+    syncViewY();
+    if(!viewDragging) return false;
+    if(!middleDown) {viewDragging=false;return false;}
+    const int g=viewDragGraph;
+    if(g<0 || g>=MAX_GRAPHS || m_graph_pos[g].gw<=10 || m_graph_pos[g].gh<=10) return true;
+    if(abs(x-viewDragX)>4 || abs(y-viewDragY)>4) viewLastMiddleValid=false;
+    const double shift=double(viewDragX-x)*(viewDragHigh-viewDragLow)/m_graph_pos[g].gw;
+    setViewRange(viewDragLow+shift,viewDragHigh+shift);
+    const int gt=viewGraphType[g];
+    if(gt>=0 && gt<GRAPH_TYPE_SIZE && viewYActive[g] && viewYType[g]==gt && viewDragMax>viewDragMin) {
+        const double dy=double(y-viewDragY)*(viewDragMax-viewDragMin)/m_graph_pos[g].gh;
+        double a=viewDragMin+dy,b=viewDragMax+dy;settings.clipGraphMinMax(gt,b,a);
+        if(b>a){viewYLow[g]=a;viewYHigh[g]=b;}
+    }
+    return true;
+}
+bool CGraphs::viewPanEnd() { bool was=viewDragging;viewDragging=false;return was; }
+
 
 #ifdef USE_OPENGL
 String __fastcall glErrorStr(GLenum err)
@@ -166,6 +293,11 @@ void __fastcall convolve(	const float x[],	// input vector
 
 __fastcall CGraphs::CGraphs()
 {
+    viewYEpoch=0;
+    for(int i=0;i<MAX_GRAPHS;++i){viewYActive[i]=false;viewYType[i]=-1;viewYLow[i]=viewYHigh[i]=0;}
+    viewDragging=false;viewLastMiddleValid=false;viewLastMiddle=0;viewLastX=viewLastY=0;
+    for(int i=0;i<MAX_GRAPHS;++i){viewRenderedValid[i]=false;viewGraphType[i]=-1;viewRenderedMin[i]=viewRenderedMax[i]=0;}
+
 	#ifdef USE_OPENGL
 		m_gl.win_control         = NULL;
 		m_gl.hdc                 = NULL;
@@ -234,6 +366,7 @@ __fastcall CGraphs::CGraphs()
 //			m_grid[graph].bitmap_pbo = 0;
 		#endif
 
+		viewRenderedValid[graph]=false;
 		m_max[graph].channel = -1;
 		m_max[graph].index   = -1;
 		m_max[graph].value   = 0;
@@ -1237,7 +1370,7 @@ void __fastcall CGraphs::computeVisibleIndexRange(const int graph, const int gra
 		m_min_visible_index[graph][mem] = -1;
 	}
 
-	if (data_unit.m_freq_start_Hz <= 0 || data_unit.m_freq_stop_Hz <= 0 || data_unit.m_freq_center_Hz <= 0 || data_unit.m_freq_span_Hz <= 0)
+	if (viewStartHz() <= 0 || viewStopHz() <= 0 || viewCenterHz() <= 0 || viewSpanHz() <= 0)
 		return;
 
 	for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -1262,10 +1395,13 @@ void __fastcall CGraphs::computeVisibleIndexRange(const int graph, const int gra
 		for (int i = 0; i < size; i++)
 		{
 			const int64_t Hz = data_unit.m_point_mem[mem][i].Hz;
-			if (Hz < data_unit.m_freq_start_Hz)
+			if (Hz < viewStartHz())
 				continue;
-			if (Hz > data_unit.m_freq_stop_Hz)
+			if (Hz > viewStopHz()) {
+                // A zoom window can lie entirely between two samples.
+                if (min_index < 0 && i > 0) { min_index=i-1; max_index=i; }
 				break;
+            }
 			if (min_index < 0)
 				min_index = i;
 			max_index = i;
@@ -1636,6 +1772,11 @@ void __fastcall CGraphs::computeGraphMinMax(const int graph, const int graph_typ
 		settings.clipGraphMinMax(graph_type, max_lev, min_lev);
 	}
 
+    syncViewY();
+    if(viewYType[graph]!=graph_type) viewYActive[graph]=false;
+    if(isFrequencyGraph(graph_type) && viewYActive[graph]) {min_lev=viewYLow[graph];max_lev=viewYHigh[graph];}
+    viewRenderedMin[graph]=min_lev;viewRenderedMax[graph]=max_lev;
+    viewGraphType[graph]=graph_type;viewRenderedValid[graph]=max_lev>min_lev;
 	max_levels = max_lev;
 	min_levels = min_lev;
 }
@@ -1645,14 +1786,14 @@ float __fastcall CGraphs::freqToX(const int graph, const int graph_type, const i
 	if (graph < 0 || graph >= MAX_GRAPHS || graph_type < 0 || graph_type >= GRAPH_TYPE_SIZE)
 		return -1;
 
-	if (data_unit.m_freq_center_Hz <= 0 || data_unit.m_freq_span_Hz <= 0)
+	if (viewCenterHz() <= 0 || viewSpanHz() <= 0)
 		return -1;
 
 	if (!isFrequencyGraph(graph_type))
 		return -1;
 
-	const float x_scale = (float)m_graph_pos[graph].gw / data_unit.m_freq_span_Hz;
-	return m_graph_pos[graph].gx + ((float)m_graph_pos[graph].gw * 0.5f) + ((freq - data_unit.m_freq_center_Hz) * x_scale);
+	const float x_scale = (float)m_graph_pos[graph].gw / viewSpanHz();
+	return m_graph_pos[graph].gx + (freq - viewStartHz()) * x_scale;
 }
 
 int64_t __fastcall CGraphs::xyToFreq(const int graph, const int graph_type, int x, int y)
@@ -1660,7 +1801,7 @@ int64_t __fastcall CGraphs::xyToFreq(const int graph, const int graph_type, int 
 	if (graph < 0 || graph >= MAX_GRAPHS || graph_type < 0 || graph_type >= GRAPH_TYPE_SIZE)
 		return -1;
 
-	if (data_unit.m_freq_center_Hz <= 0 || data_unit.m_freq_span_Hz <= 0)
+	if (viewCenterHz() <= 0 || viewSpanHz() <= 0)
 		return -1;
 
 	if (!isFrequencyGraph(graph_type))
@@ -1674,8 +1815,8 @@ int64_t __fastcall CGraphs::xyToFreq(const int graph, const int graph_type, int 
 	if (x < gx || x > (gx + gw) || y < gy || y > (gy + gh))
 		return -1;
 
-	const double f = ((double)(x - gx) / gw) - 0.5;	// -0.5 to +0.5
-	return I64ROUND(data_unit.m_freq_center_Hz + (data_unit.m_freq_span_Hz * f));
+	const double f = (double)(x - gx) / gw;
+	return I64ROUND(viewStartHz() + (viewSpanHz() * f));
 }
 
 bool __fastcall CGraphs::nearestPoint(const int graph, const int graph_type, const int x, const int y, const int max_pixel_dist, int &graph_num, int &mem, int &channel, int &index, int64_t &Hz, double &secs)
@@ -2500,7 +2641,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 	if (channel < 0 || channel >= MAX_CHANNELS)
 		return;
 
-	if (data_unit.m_freq_start_Hz <= 0 || data_unit.m_freq_stop_Hz <= 0 || data_unit.m_freq_span_Hz <= 0)
+	if (viewStartHz() <= 0 || viewStopHz() <= 0 || viewSpanHz() <= 0)
 		return;
 
 	const int gx = m_graph_pos[graph].gx;
@@ -2515,7 +2656,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 
 	const double level_range = fabs(level_max - level_min);
 
-	const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+	const double x_scale = (double)gw / viewSpanHz();
 	const double y_scale = (double)gh / level_range;
 
 	if (!Form1)
@@ -2574,7 +2715,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 			const int index = data_unit.indexFreq(marker.Hz, mem);
 			const int64_t Hz = (index >= 0 && index < (int)levels.size() && index < (int)data_unit.m_point_filt[mem].size()) ? data_unit.m_point_filt[mem][index].Hz : marker.Hz;
 
-			const int x = gx + IROUND(((double)gw / 2) + ((Hz - data_unit.m_freq_center_Hz) * x_scale));
+			const int x = gx + IROUND(((double)gw / 2) + ((Hz - viewCenterHz()) * x_scale));
 
 			if (x >= gx && x <= (gx + gw))
 			{
@@ -2656,7 +2797,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 			const int index = data_unit.indexFreq(marker.Hz, mem);
 			const int64_t Hz = (index >= 0 && index < (int)levels.size() && index < (int)data_unit.m_point_filt[mem].size()) ? data_unit.m_point_filt[mem][index].Hz : marker.Hz;
 
-			const int x = gx + IROUND(((double)gw / 2) + ((Hz - data_unit.m_freq_center_Hz) * (double)x_scale));
+			const int x = gx + IROUND(((double)gw / 2) + ((Hz - viewCenterHz()) * (double)x_scale));
 			if (x >= gx && x <= (gx + gw))
 			{
 				// marker vertical line
@@ -2741,7 +2882,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 			const int index = data_unit.indexFreq(marker.Hz, mem);
 			const int64_t Hz = (index >= 0 && index < (int)levels.size() && index < (int)data_unit.m_point_filt[mem].size()) ? data_unit.m_point_filt[mem][index].Hz : marker.Hz;
 
-			const int x = gx + IROUND(((double)gw / 2) + ((Hz - data_unit.m_freq_center_Hz) * x_scale));
+			const int x = gx + IROUND(((double)gw / 2) + ((Hz - viewCenterHz()) * x_scale));
 			if (x >= gx && x <= (gx + gw))
 			{
 				// marker vertical line
@@ -2839,7 +2980,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 			level = levels[index];
 		}
 
-		const int x = gx + IROUND(((double)gw / 2) + ((Hz - data_unit.m_freq_center_Hz) * x_scale));
+		const int x = gx + IROUND(((double)gw / 2) + ((Hz - viewCenterHz()) * x_scale));
 		if (x < gx || x > (gx + gw))
 			continue;
 
@@ -2918,7 +3059,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 				level = levels[index];
 			}
 
-			const int x = gx + IROUND(((double)gw / 2) + ((Hz - data_unit.m_freq_center_Hz) * (double)x_scale));
+			const int x = gx + IROUND(((double)gw / 2) + ((Hz - viewCenterHz()) * (double)x_scale));
 			if (x >= gx && x <= (gx + gw))
 			{
 				if (index >= 0 && index < (int)levels.size())
@@ -3003,7 +3144,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 				level = levels[index];
 			}
 
-			const int x = gx + IROUND(((double)gw / 2) + ((Hz - data_unit.m_freq_center_Hz) * x_scale));
+			const int x = gx + IROUND(((double)gw / 2) + ((Hz - viewCenterHz()) * x_scale));
 			if (x >= gx && x <= (gx + gw))
 			{
 				int y = 0;
@@ -3087,7 +3228,7 @@ void __fastcall CGraphs::drawMouse(const int graph, const int graph_type, const 
 		return;
 	if (m_mouse.graph_v_scale_drag >= 0 || m_mouse.graph_h_scale_drag >= 0)
 		return;
-	if (data_unit.m_freq_center_Hz <= 0 || data_unit.m_freq_span_Hz <= 0)
+	if (viewCenterHz() <= 0 || viewSpanHz() <= 0)
 		return;
 
 	const int gx = m_graph_pos[graph].gx;
@@ -3117,10 +3258,11 @@ void __fastcall CGraphs::drawMouse(const int graph, const int graph_type, const 
 	const int m_mem   = m_mouse.point_mem;
 	const int m_index = m_mouse.point_index;
 
-	const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+	const double x_scale = (double)gw / viewSpanHz();
 	const double y_scale = (double)gh / level_range;
 
-	const int x = gx + IROUND(((double)gw / 2) + ((double)(Hz - data_unit.m_freq_center_Hz) * x_scale));
+	const int x = gx + IROUND(((double)gw / 2) + ((double)(Hz - viewCenterHz()) * x_scale));
+    if (x < gx || x > gx+gw) return;
 
 	if (m_mouse.graph == graph)
 	{	// vertical mouse line
@@ -3380,7 +3522,7 @@ void __fastcall CGraphs::drawMaxMarkers(const int graph, const int graph_type, c
 
 	const double level_range = fabs(level_max - level_min);
 
-//	const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//	const double x_scale = (double)gw / viewSpanHz();
 	const double y_scale = (double)gh / level_range;
 
 	for (int m = 0; m < MAX_MEMORIES; m++)
@@ -3467,7 +3609,7 @@ void __fastcall CGraphs::drawMinMarkers(const int graph, const int graph_type, c
 
 	const double level_range = fabs(level_max - level_min);
 
-//	const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//	const double x_scale = (double)gw / viewSpanHz();
 	const double y_scale = (double)gh / level_range;
 
 	for (int m = 0; m < MAX_MEMORIES; m++)
@@ -4396,7 +4538,7 @@ double __fastcall CGraphs::computeGraticuleScale(const double min_spacing, const
 void __fastcall CGraphs::drawFreqLines(const int graph, const int graph_type)
 {	// draw frequency scale
 
-	if (data_unit.m_freq_span_Hz <= 0)
+	if (viewSpanHz() <= 0)
 		return;
 
 	if (m_graph_bm == NULL || graph < 0 || graph >= MAX_GRAPHS)
@@ -4429,7 +4571,7 @@ void __fastcall CGraphs::drawFreqLines(const int graph, const int graph_type)
 		//const int th = m_gl.font[0].height;
 	#endif
 
-	const double range_Hz = ABS(data_unit.m_freq_stop_Hz - data_unit.m_freq_start_Hz);
+	const double range_Hz = ABS(viewStopHz() - viewStartHz());
 
 	const double x_scale = (double)gw / range_Hz;
 
@@ -4445,11 +4587,11 @@ void __fastcall CGraphs::drawFreqLines(const int graph, const int graph_type)
 			{
 				const double Hz_step = computeGraticuleScale(min_str_spacing, x_scale, step_size, ++mult_index);
 				int x2 = 0;
-				double Hz = floor((double)data_unit.m_freq_start_Hz / Hz_step) * Hz_step;
-				while (Hz <= data_unit.m_freq_stop_Hz)
+				double Hz = floor((double)viewStartHz() / Hz_step) * Hz_step;
+				while (Hz <= viewStopHz())
 				{
-					const int x = IROUND((Hz - data_unit.m_freq_start_Hz) * x_scale);
-					if (Hz >= data_unit.m_freq_start_Hz && Hz <= data_unit.m_freq_stop_Hz && x >= 0 && x <= gw)
+					const int x = IROUND((Hz - viewStartHz()) * x_scale);
+					if (Hz >= viewStartHz() && Hz <= viewStopHz() && x >= 0 && x <= gw)
 					{
 						const String s = common.freqToStr1(Hz, true, false, 6, false);
 						#ifndef USE_OPENGL
@@ -4481,11 +4623,11 @@ void __fastcall CGraphs::drawFreqLines(const int graph, const int graph_type)
 			step_size = computeGraticuleScale(tw + min_str_spacing, x_scale, step_size, mult_index);
 			if (step_size > 0.0)
 			{
-				double Hz = floor((double)data_unit.m_freq_start_Hz / step_size) * step_size;
-				while (Hz <= data_unit.m_freq_stop_Hz)
+				double Hz = floor((double)viewStartHz() / step_size) * step_size;
+				while (Hz <= viewStopHz())
 				{
-					const int x = IROUND((Hz - data_unit.m_freq_start_Hz) * x_scale);
-					if (Hz >= data_unit.m_freq_start_Hz && Hz <= data_unit.m_freq_stop_Hz && x >= 0 && x <= gw)
+					const int x = IROUND((Hz - viewStartHz()) * x_scale);
+					if (Hz >= viewStartHz() && Hz <= viewStopHz() && x >= 0 && x <= gw)
 					{
 						const String s = common.freqToStr1(Hz, true, false, 6, false);
 						lines.push_back(std::make_pair(gx + x, s));
@@ -4605,8 +4747,8 @@ void __fastcall CGraphs::drawFreqLines(const int graph, const int graph_type)
 
 	if (show_freq_bands)
 	{
-		const int64_t start_Hz = data_unit.m_freq_start_Hz;
-		const int64_t stop_Hz  = data_unit.m_freq_stop_Hz;
+		const int64_t start_Hz = viewStartHz();
+		const int64_t stop_Hz  = viewStopHz();
 
 		TRect rect;
 		rect.Top    = gy;
@@ -4630,8 +4772,8 @@ void __fastcall CGraphs::drawFreqLines(const int graph, const int graph_type)
 			const t_freq_band fb = settings.m_freq_band[i];
 			if (fb.enabled && fb.low_Hz <= stop_Hz && fb.high_Hz >= start_Hz)
 			{	// draw the frequency band background
-				rect.Left  = gx + (int)floor(((double)gw / 2) + ((fb.low_Hz  - data_unit.m_freq_center_Hz) * x_scale));
-				rect.Right = gx + (int)ceil( ((double)gw / 2) + ((fb.high_Hz - data_unit.m_freq_center_Hz) * x_scale));
+				rect.Left  = gx + (int)floor(((double)gw / 2) + ((fb.low_Hz  - viewCenterHz()) * x_scale));
+				rect.Right = gx + (int)ceil( ((double)gw / 2) + ((fb.high_Hz - viewCenterHz()) * x_scale));
 				if (rect.Left < gx)
 					 rect.Left = gx;
 				if (rect.Right > (gx + gw))
@@ -7075,7 +7217,7 @@ void __fastcall CGraphs::drawLCMatching(const int graph, const int graph_type, c
 	else
 	if (mag >= 0 && mag <= 1)
 	{	// use the free moving mouse position and the sweep cw frequency
-		//Hz = data_unit.m_freq_center_Hz;
+		//Hz = viewCenterHz();
 		Hz = data_unit.m_freq_cw_Hz;
 		c  = cpx;
 	}
@@ -8113,7 +8255,7 @@ void __fastcall CGraphs::drawLogMagCalibrations(const int graph, const int graph
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -8175,7 +8317,7 @@ void __fastcall CGraphs::drawLogMagCalibrations(const int graph, const int graph
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-		//const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+		//const double x_scale = (double)gw / viewSpanHz();
 		const float y_scale = (double)gh / range_levels;
 
 		for (int trace = 0; trace < MAX_CAL_TRACES; trace++)
@@ -8241,6 +8383,62 @@ void __fastcall CGraphs::drawLogMagCalibrations(const int graph, const int graph
 	}
 }
 
+void __fastcall CGraphs::drawAutoFilter(const int graph, const int graph_type, double min_db, double max_db)
+{
+#ifndef USE_OPENGL
+ if(!settings.autoFilterMode || !m_graph_bm || max_db<=min_db || data_unit.m_vna_data.type==UNIT_TYPE_TINYSA) return;
+ const int gx=m_graph_pos[graph].gx, gy=m_graph_pos[graph].gy, gw=m_graph_pos[graph].gw, gh=m_graph_pos[graph].gh;
+ int mem=settings.autoFilterMem;
+ if(mem<0) { for(mem=0;mem<MAX_MEMORIES;++mem) if(settings.memoryEnable[mem] && !m_levels[mem][1].empty()) break; }
+ std::vector<AutoFilter::Point> points;
+ if(mem>=0 && mem<MAX_MEMORIES && settings.memoryEnable[mem]) {
+  const std::vector<float>& levels=m_levels[mem][1];
+  for(unsigned int i=0;i<levels.size() && i<data_unit.m_point_filt[mem].size();++i) {
+   const int64_t hz=data_unit.m_point_filt[mem][i].Hz;
+   if(hz>=data_unit.m_freq_start_Hz && hz<=data_unit.m_freq_stop_Hz) points.push_back(AutoFilter::Point((double)hz,levels[i]));
+  }
+ }
+ const int mode=settings.autoFilterMode;
+ const double depth=settings.autoFilterLevelMilli/1000.0;
+ AutoFilter::Result r=autoFilterCache[graph].get(points,mem,mode,depth,settings.autoFilterRelative);
+ String source="--"; if(mem==0) source="Live"; else if(mem>0 && mem<MAX_MEMORIES) source=String("m")+IntToStr(mem);
+ String kind=mode==1?"BPF":mode==2?"LPF":mode==3?"HPF":"BSF";
+ String lines[10]; int n=0;
+ String s; s.printf(L"-%.3g dB",depth); lines[n++]=kind+" "+source+": "+s+(settings.autoFilterRelative?" rel":" abs");
+ TCanvas *c=m_graph_bm->Canvas;
+ if(!r.valid) lines[n++]="No valid enabled S21 data";
+ else {
+  s.printf(L"Peak %.3f dB @ %.6f MHz",r.peakDb,r.peakHz/1e6); lines[n++]=s;
+  if(mode==4) { s.printf(L"Notch %.3f dB @ %.6f MHz",r.notchDb,r.notchHz/1e6); lines[n++]=s; s.printf(L"Depth %.3f dB",r.peakDb-r.notchDb); lines[n++]=s; }
+  if(mode!=2) { if(r.left) s.printf(L"F1 %.6f MHz",r.f1/1e6); else s="F1: not found in sweep"; lines[n++]=s; }
+  if(mode!=3) { if(r.right) s.printf(L"F2 %.6f MHz",r.f2/1e6); else s="F2: not found in sweep"; lines[n++]=s; }
+  if((mode==1 || mode==4) && r.left && r.right && r.f2>r.f1) {
+   const double bw=r.f2-r.f1, center=(r.f1+r.f2)*0.5;
+   s.printf(L"BW %.6f MHz",bw/1e6); lines[n++]=s;
+   s.printf(L"Fc %.6f MHz",center/1e6); lines[n++]=s;
+   if(mode==1 && settings.autoFilterRelative && settings.autoFilterLevelMilli==3000) { s.printf(L"Q %.3f",center/bw); lines[n++]=s; }
+  }
+  c->Pen->Color=settings.m_colours.marker_line; c->Pen->Width=1; c->Pen->Style=psDot;
+  if(r.target>=min_db && r.target<=max_db) { int y=gy+gh-IROUND((r.target-min_db)*gh/(max_db-min_db)); c->MoveTo(gx,y); c->LineTo(gx+gw,y); }
+  for(int k=0;k<2;++k) if(k==0?r.left:r.right) {
+   int x=IROUND(freqToX(graph,graph_type,(int64_t)((k==0?r.f1:r.f2)+0.5)));
+   if(x<gx || x>gx+gw) continue;
+   c->Pen->Color=settings.m_colours.marker_line; c->Pen->Style=psDot; c->MoveTo(x,gy); c->LineTo(x,gy+gh);
+   int y=gy+gh-IROUND((r.target-min_db)*gh/(max_db-min_db)); if(y<gy)y=gy; if(y>gy+gh)y=gy+gh;
+   drawMarker(graph,x,y,y==gy,false,true,k==0?"F1":"F2");
+  }
+  if(mode==4 && r.notchDb>=min_db && r.notchDb<=max_db) { int x=IROUND(freqToX(graph,graph_type,(int64_t)r.notchHz)); int y=gy+gh-IROUND((r.notchDb-min_db)*gh/(max_db-min_db)); if(x>=gx && x<=gx+gw) drawMarker(graph,x,y,y==gy,false,false,"Notch"); }
+  if(r.peakDb>=min_db && r.peakDb<=max_db) { int x=IROUND(freqToX(graph,graph_type,(int64_t)r.peakHz)); int y=gy+gh-IROUND((r.peakDb-min_db)*gh/(max_db-min_db)); if(x>=gx && x<=gx+gw) drawMarker(graph,x,y,y==gy,false,false,"Peak"); }
+ }
+ c->Pen->Style=psSolid; c->Font->Color=settings.m_colours.font; c->Font->Style=c->Font->Style >> fsBold;
+ c->Brush->Color=settings.m_colours.background; c->Brush->Style=bsSolid;
+ const int th=c->TextHeight("Hq")+1; int w=0;
+ for(int i=0;i<n;++i) if(c->TextWidth(lines[i])>w) w=c->TextWidth(lines[i]);
+ if(w+10<gw && n*th+10<gh) { int y=gy+gh-n*th-6; c->FillRect(TRect(gx+4,y-2,gx+w+10,y+n*th+2)); for(int i=0;i<n;++i)c->TextOut(gx+7,y+i*th,lines[i]); }
+ c->Brush->Style=bsClear;
+#endif
+}
+
 void __fastcall CGraphs::drawLogMagS11S21(const int graph, const int graph_type, const uint8_t chan_mask, const bool show_marker_text, const bool retloss)
 {
 	for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -8263,7 +8461,7 @@ void __fastcall CGraphs::drawLogMagS11S21(const int graph, const int graph_type,
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -8321,7 +8519,7 @@ void __fastcall CGraphs::drawLogMagS11S21(const int graph, const int graph_type,
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-		//const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+		//const double x_scale = (double)gw / viewSpanHz();
 		const float y_scale = (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -8437,6 +8635,7 @@ void __fastcall CGraphs::drawLogMagS11S21(const int graph, const int graph_type,
 			title += " S21";
 		drawDetails(graph, graph_type, chan_mask, mem, index, title, units, s, s_value, "%#.4f");
 	}
+	if (!retloss && (chan_mask & 2)) drawAutoFilter(graph, graph_type, min_levels, max_levels);
 }
 
 void __fastcall CGraphs::drawLinMagS11S21(const int graph, const int graph_type, const uint8_t chan_mask, const bool show_marker_text)
@@ -8461,7 +8660,7 @@ void __fastcall CGraphs::drawLinMagS11S21(const int graph, const int graph_type,
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -8512,7 +8711,7 @@ void __fastcall CGraphs::drawLinMagS11S21(const int graph, const int graph_type,
 
 	drawFreqLines(graph, graph_type);
 
-	const double gamma = settings.m_graph_setting[graph_type].gamma;
+	const double gamma = (isFrequencyGraph(graph_type) && viewYActive[graph]) ? 1.0 : settings.m_graph_setting[graph_type].gamma;
 
 	if (gamma <= GAMMA_MIN)
 		drawMagLines(graph, true, min_levels, max_levels, 0.00001, "%#.6f", "");
@@ -8522,7 +8721,7 @@ void __fastcall CGraphs::drawLinMagS11S21(const int graph, const int graph_type,
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float  y_scale = (double)gh / range_levels;
 
 		const double pow_x_scale = 1.0 / range_levels;
@@ -8679,7 +8878,7 @@ void __fastcall CGraphs::drawPhaseS11S21(const int graph, const int graph_type, 
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -8740,7 +8939,7 @@ void __fastcall CGraphs::drawPhaseS11S21(const int graph, const int graph_type, 
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float  y_scale = (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -8886,7 +9085,7 @@ void __fastcall CGraphs::drawVSWRReturnLossS11(const int graph, const int graph_
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -8933,7 +9132,7 @@ void __fastcall CGraphs::drawVSWRReturnLossS11(const int graph, const int graph_
 
 	drawFreqLines(graph, graph_type);
 
-//	const double gamma = settings.m_graph_setting[graph_type].gamma;
+//	const double gamma = (isFrequencyGraph(graph_type) && viewYActive[graph]) ? 1.0 : settings.m_graph_setting[graph_type].gamma;
 	const double gamma = 1;
 
 	drawMagLines(graph, true, min_levels, max_levels, 0.00001, "%#.4f", "");
@@ -8941,7 +9140,7 @@ void __fastcall CGraphs::drawVSWRReturnLossS11(const int graph, const int graph_
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-		//const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+		//const double x_scale = (double)gw / viewSpanHz();
 		const float y_scale = (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -9074,7 +9273,7 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -9128,7 +9327,7 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 
 	drawFreqLines(graph, graph_type);
 
-	const double gamma = settings.m_graph_setting[graph_type].gamma;
+	const double gamma = (isFrequencyGraph(graph_type) && viewYActive[graph]) ? 1.0 : settings.m_graph_setting[graph_type].gamma;
 
 	if (gamma <= GAMMA_MIN)
 		drawMagLines(graph, true, min_levels, max_levels, 0.00001, "%#.6f", "");
@@ -9138,7 +9337,7 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float  y_scale = (double)gh / range_levels;
 
 		const double pow_x_scale = 1.0 / range_levels;
@@ -9284,7 +9483,7 @@ void __fastcall CGraphs::drawQualityFactorS11(const int graph, const int graph_t
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -9332,7 +9531,7 @@ void __fastcall CGraphs::drawQualityFactorS11(const int graph, const int graph_t
 
 	drawFreqLines(graph, graph_type);
 
-	const double gamma = settings.m_graph_setting[graph_type].gamma;
+	const double gamma = (isFrequencyGraph(graph_type) && viewYActive[graph]) ? 1.0 : settings.m_graph_setting[graph_type].gamma;
 
 	if (gamma <= GAMMA_MIN)
 		drawMagLines(graph, true, min_levels, max_levels, 0.0001, "%#.5f", "");
@@ -9342,7 +9541,7 @@ void __fastcall CGraphs::drawQualityFactorS11(const int graph, const int graph_t
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float  y_scale =  (double)gh / range_levels;
 
 		const double pow_x_scale = 1.0 / range_levels;
@@ -9478,7 +9677,7 @@ void __fastcall CGraphs::drawQCS11(const int graph, const int graph_type, const 
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -9561,7 +9760,7 @@ void __fastcall CGraphs::drawQCS11(const int graph, const int graph_type, const 
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float  y_scale = (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -9685,7 +9884,7 @@ void __fastcall CGraphs::drawQLS11(const int graph, const int graph_type, const 
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -9768,7 +9967,7 @@ void __fastcall CGraphs::drawQLS11(const int graph, const int graph_type, const 
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float  y_scale =  (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -9892,7 +10091,7 @@ void __fastcall CGraphs::drawGroupDelayS11S21(const int graph, const int graph_t
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -9967,7 +10166,7 @@ void __fastcall CGraphs::drawGroupDelayS11S21(const int graph, const int graph_t
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float  y_scale = (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -10113,7 +10312,7 @@ void __fastcall CGraphs::drawSeriesRJX(const int graph, const int graph_type, co
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -10176,7 +10375,7 @@ void __fastcall CGraphs::drawSeriesRJX(const int graph, const int graph_type, co
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float  y_scale = (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -10327,7 +10526,7 @@ void __fastcall CGraphs::drawParallelRJX(const int graph, const int graph_type, 
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -10402,7 +10601,7 @@ void __fastcall CGraphs::drawParallelRJX(const int graph, const int graph_type, 
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float  y_scale = (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -10585,7 +10784,7 @@ void __fastcall CGraphs::drawRealImag(const int graph, const int graph_type, con
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -10639,7 +10838,7 @@ void __fastcall CGraphs::drawRealImag(const int graph, const int graph_type, con
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
 
-//		const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+//		const double x_scale = (double)gw / viewSpanHz();
 		const float y_scale  = (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -10784,7 +10983,7 @@ void __fastcall CGraphs::drawCoaxLossS11(const int graph, const int graph_type, 
 		return;
 
 	// sanity check the sweep/scan frequencies
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	// some graph settings we need
@@ -10910,7 +11109,7 @@ void __fastcall CGraphs::drawCoaxLossS11(const int graph, const int graph_type, 
 	{	// compute the trace points
 		const double range_levels = fabs(max_levels - min_levels);
 
-		//	const double x_scale = (double)gw / data_unit.m_freq_span_Hz;
+		//	const double x_scale = (double)gw / viewSpanHz();
 		const float y_scale = (double)gh / range_levels;
 
 		for (int mem = 0; mem < MAX_MEMORIES; mem++)
@@ -11059,7 +11258,7 @@ void __fastcall CGraphs::drawSmithS11S21(const int graph, const int graph_type, 
 	if (gr <= 0)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -11258,7 +11457,7 @@ void __fastcall CGraphs::drawPolarS11S21(const int graph, const int graph_type, 
 	if (gr <= 0)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -11457,7 +11656,7 @@ void __fastcall CGraphs::drawPhaseVectorS11S21(const int graph, const int graph_
 	if (gr <= 0)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -11583,7 +11782,7 @@ void __fastcall CGraphs::drawTDRLinear(const int graph, const int graph_type, co
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -11630,7 +11829,7 @@ void __fastcall CGraphs::drawTDRLinear(const int graph, const int graph_type, co
 //	drawTimeDistLines(graph, first_mem);
 	drawTimeDistLines(graph, -1);
 
-	const double gamma = settings.m_graph_setting[graph_type].gamma;
+	const double gamma = (isFrequencyGraph(graph_type) && viewYActive[graph]) ? 1.0 : settings.m_graph_setting[graph_type].gamma;
 
 	if (gamma <= GAMMA_MIN)
 		drawMagLines(graph, true, min_levels, max_levels, 0.00001, "%#.6f", "");
@@ -11986,7 +12185,7 @@ void __fastcall CGraphs::drawTDRLog(const int graph, const int graph_type, const
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -12341,7 +12540,7 @@ void __fastcall CGraphs::drawTDRImpedance(const int graph, const int graph_type,
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (data_unit.m_freq_start_Hz == 0 || data_unit.m_freq_stop_Hz == 0 || data_unit.m_freq_center_Hz == 0 || data_unit.m_freq_span_Hz == 0)
+	if (viewStartHz() == 0 || viewStopHz() == 0 || viewCenterHz() == 0 || viewSpanHz() == 0)
 		return;
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
@@ -12392,7 +12591,7 @@ void __fastcall CGraphs::drawTDRImpedance(const int graph, const int graph_type,
 
 	drawTimeDistLines(graph, -1);
 
-	const double gamma = settings.m_graph_setting[graph_type].gamma;
+	const double gamma = (isFrequencyGraph(graph_type) && viewYActive[graph]) ? 1.0 : settings.m_graph_setting[graph_type].gamma;
 
 	if (gamma <= GAMMA_MIN)
 		drawMagLines(graph, true, min_levels, max_levels, 0.0001, "%#.5f", "");
@@ -13942,6 +14141,7 @@ void __fastcall CGraphs::onPaint(TObject *Sender,
 
 	for (int graph = 0; graph < MAX_GRAPHS; graph++)
 	{
+		viewRenderedValid[graph]=false;
 		m_max[graph].channel = -1;
 		m_max[graph].index   = -1;
 		m_max[graph].value   = 0;
@@ -14153,6 +14353,7 @@ void __fastcall CGraphs::glRenderScene(TObject *Sender, const bool show_marker_t
 
 	for (int graph = 0; graph < MAX_GRAPHS; graph++)
 	{
+		viewRenderedValid[graph]=false;
 		m_max[graph].channel = -1;
 		m_max[graph].index   = -1;
 		m_max[graph].value   = 0;

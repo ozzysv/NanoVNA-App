@@ -28,7 +28,7 @@ int WINAPI _tWinMain(HINSTANCE, HINSTANCE, LPTSTR, int)
 		Application->HintPause = 50;
 		Application->HintHidePause = 5000;
 		Application->MainFormOnTaskBar = true;
-		TStyleManager::TrySetStyle("Emerald Light Slate");
+		TStyleManager::TrySetStyle("Windows");
 		Application->Title = "NanoVNA-App";
 		Application->CreateForm(__classid(TForm1), &Form1);
 		Application->CreateForm(__classid(TCommsForm), &CommsForm);

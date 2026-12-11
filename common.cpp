@@ -35,6 +35,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <float.h>
+#include <algorithm>
 
 //#include <wininet.h>
 #pragma comment (lib, "wininet.lib")
@@ -1605,6 +1607,46 @@ String __fastcall CCommon::cleanFilename(String filename, const bool contains_di
 	return drive + dir + filename;
  }
 
+// Only a recognized final suffix is an extension for the selected export format.
+// A dot inside a measurement name (e.g. 7.1MHz) is not a file type.
+String __fastcall CCommon::ensureSaveExtension(String filename, const String extension)
+{
+	filename = filename.Trim();
+	if (filename.IsEmpty())
+		return filename;
+	while (!filename.IsEmpty() && (filename[filename.Length()] == '.' || filename[filename.Length()] == ' '))
+		filename = filename.SubString(1, filename.Length() - 1);
+	if (!filename.IsEmpty() && ExtractFileExt(filename).LowerCase() != extension.LowerCase())
+		filename += extension;
+	return filename;
+}
+
+String __fastcall CCommon::imageSaveFilename(String filename, const int filter_index)
+{
+	String ext = ExtractFileExt(filename).LowerCase();
+	if (ext == ".png" || ext == ".bmp" || ext == ".jpg" || ext == ".jpeg")
+		return filename;
+	if (filter_index == 2)
+		return ensureSaveExtension(filename, ".bmp");
+	if (filter_index == 3)
+		return ensureSaveExtension(filename, ".jpg");
+	return ensureSaveExtension(filename, ".png");
+}
+
+// Check the actual final path, not the name before the extension was appended.
+bool __fastcall CCommon::confirmSaveFilename(const String filename)
+{
+	if (filename.IsEmpty())
+		return false;
+	if (!FileExists(filename))
+		return true;
+	String message = "Replace the existing file?\n\n" + filename;
+	Application->NormalizeTopMosts();
+	const bool ok = Application->MessageBox(message.w_str(), L"Confirm save", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES;
+	Application->RestoreTopMosts();
+	return ok;
+}
+
 String __fastcall CCommon::padLeft(String s, int size)
 {
 	if (size > 256)
@@ -1934,9 +1976,12 @@ String __fastcall CCommon::valueToStr(double value, const bool space_units, cons
 	return (space_units) ? s + " " + units : s + units;
 }
 
+static bool compareImportedFrequency(const t_data_point &a,const t_data_point &b) { return a.Hz < b.Hz; }
+
 String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, String filename)
 {
 	s_params.resize(0);
+    std::vector<t_data_point> parsed;
 
 	filename = filename.Trim();
 
@@ -2142,7 +2187,7 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 		ref_imp = 0.0f;
 		if (!TryStrToFloat(params[5], d))
 			continue;
-		if (IROUND(d) != 50)
+		if (!(d >= 49.5f && d < 50.5f))
 			continue;
 		ref_imp = d;
 
@@ -2187,9 +2232,10 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 		if (s.IsEmpty())
 			continue;
 
-		if (s[1] == '#')
-//			continue;
-			break;
+		if (s[1] == '#') {
+            if (filename.IsEmpty()) Application->MessageBox(L"Unexpected second Touchstone header", L"Error", MB_ICONERROR | MB_OK);
+            return "";
+        }
 
 		s = localiseDecimalPoint(s);
 
@@ -2215,9 +2261,8 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 		float s21_real = 0;
 		float s21_imag = 0;
 
-		if (!TryStrToFloat(params[0], freq) || freq <= 0)
+		if (!TryStrToFloat(params[0], freq) || !(freq > 0 && freq <= 9.0e18 / freq_mult))
 		{
-            continue; //skip lines with invalid frequency
 			String s3;
 			s3.printf(L"Frequency error on line %u\r\n\n\"%s\"", line, s.c_str());
 			if (filename.IsEmpty())
@@ -2236,7 +2281,7 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 			//   50000 +0.997205257416 -0.000746459002
 			//	9049500 +0.997326910496 -0.008030370809
 
-			if (params.size() < 3)
+			if (params.size() != 3)
 			{
 				String s3;
 				s3.printf(L"Format error on line %u\r\n\n\"%s\"", line, s.c_str());
@@ -2281,7 +2326,7 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 			//   50000 +0.997205257416 -0.000746459002 -0.000119486998 +0.000624242995 0 0 0 0
 			//	9049500 +0.997326910496 -0.008030370809 +0.000366301014 +0.000065216002 0 0 0 0
 
-			if (params.size() < 5)
+			if (params.size() != 5 && params.size() != 9)
 			{
 				String s3;
 				s3.printf(L"Format error on line %u\r\n\n\"%s\"", line, s.c_str());
@@ -2347,6 +2392,16 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 			}
 		}
 
+        // Validate every supplied numeric field, including reverse parameters.
+        for (unsigned int k=1; k<params.size(); ++k) {
+            double value=0;
+            if (!TryStrToFloat(params[k], value) || !(value >= -FLT_MAX && value <= FLT_MAX)) {
+                s_params.clear();
+                if (filename.IsEmpty()) Application->MessageBox(L"Invalid numeric S-parameter", L"Error", MB_ICONERROR | MB_OK);
+                return "";
+            }
+        }
+
 		if (db_format || ma_format)
 		{
 			float mag;
@@ -2385,54 +2440,34 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 			}
 		}
 
+        if (!(freq >= 0.5 && freq <= 9.0e18) ||
+            !(s11_real >= -FLT_MAX && s11_real <= FLT_MAX) || !(s11_imag >= -FLT_MAX && s11_imag <= FLT_MAX) ||
+            !(s21_real >= -FLT_MAX && s21_real <= FLT_MAX) || !(s21_imag >= -FLT_MAX && s21_imag <= FLT_MAX)) {
+            s_params.clear();
+            if (filename.IsEmpty()) Application->MessageBox(L"Invalid frequency or converted S-parameter", L"Error", MB_ICONERROR | MB_OK);
+            return "";
+        }
 		t_data_point fp;
 		fp.Hz  = I64ROUND(freq);
 		fp.s11 = complexf (s11_real, s11_imag);
 		fp.s21 = complexf (s21_real, s21_imag);
 
-		s_params.push_back(fp);
+		parsed.push_back(fp);
 	}
 
-	// ensure the points are sorted according to increasing frequency
-	if (s_params.size() > 1)
+    // Sort out-of-order input, reject ambiguous duplicate samples after Hz rounding.
+    std::sort(parsed.begin(), parsed.end(), compareImportedFrequency);
+    for (unsigned int i=1;i<parsed.size();++i) {
+        if (parsed[i].Hz <= parsed[i-1].Hz) {
+            s_params.clear();
+            if (filename.IsEmpty()) Application->MessageBox(L"Duplicate frequency in Touchstone file", L"Error", MB_ICONERROR | MB_OK);
+            return "";
+        }
+    }
+
+	if (parsed.empty())
 	{
-		bool sorted = true;
-
-		int64_t f1 = s_params[0].Hz;
-		for (int i = 1; i < (int)s_params.size(); i++)
-		{
-			const int64_t f2 = s_params[i].Hz;
-			if (f1 > f2)
-			{
-				sorted = false;
-				break;
-			}
-			f1 = f2;
-		}
-
-		if (!sorted)
-		{	// sort them
-			for (int i = 0; i < (int)s_params.size() - 1; i++)
-			{
-				int64_t f1 = s_params[i].Hz;
-				for (int k = i + 1; k < (int)s_params.size(); k++)
-				{
-					const int64_t f2 = s_params[k].Hz;
-					if (f1 > f2)
-					{	// swap
-						const t_data_point fp = s_params[i];
-						s_params[i] = s_params[k];
-						s_params[k] = fp;
-						f1 = f2;
-					}
-				}
-			}
-		}
-	}
-
-	if (s_params.empty())
-	{
-		if (!filename.IsEmpty())
+		if (filename.IsEmpty())
 		{
 			Application->NormalizeTopMosts();
 			Application->MessageBox(L"No s-points found", L"Error", MB_ICONERROR | MB_OK);
@@ -2441,6 +2476,7 @@ String __fastcall CCommon::loadSParams(std::vector <t_data_point> &s_params, Str
 		return "";
 	}
 
+	s_params.swap(parsed);
 	return name;
 }
 
@@ -2473,7 +2509,8 @@ bool __fastcall CCommon::saveSParams(std::vector <t_data_point> &points, int num
 	// remove/replace any invalid filename characters
 	String name = cleanFilename(filename, true, true);
 
-	if (name.IsEmpty())
+	const bool interactive_save = name.IsEmpty();
+	if (interactive_save)
 	{
 		name = data_unit.m_vna_data.name.LowerCase() + "_" + FormatDateTime("yyyy-mm-dd_hh-nn-ss", Now());
 		switch (num_chans)
@@ -2491,11 +2528,11 @@ bool __fastcall CCommon::saveSParams(std::vector <t_data_point> &points, int num
 
 			dialog->Title = "Save the SNP file to ..";
 
-			dialog->Filter = "s1p Files|*.s1p|s2p Files|*.s2p|snp Files|*.s*p|All Files|*.*";
-			dialog->FilterIndex = (num_chans <= 1) ? 1 : 2;
+			dialog->Filter = (num_chans <= 1) ? String("S1P Files|*.s1p") : String("S2P Files|*.s2p");
+			dialog->FilterIndex = 1;
 
 			dialog->Options.Clear();
-			dialog->Options = dialog->Options << ofHideReadOnly << ofPathMustExist << ofFileMustExist << ofEnableSizing;
+			dialog->Options = dialog->Options << ofHideReadOnly << ofPathMustExist << ofEnableSizing;
 
 			String path = ExcludeTrailingPathDelimiter(ExtractFilePath(Application->ExeName));
 			while (!path.IsEmpty())
@@ -2530,13 +2567,10 @@ bool __fastcall CCommon::saveSParams(std::vector <t_data_point> &points, int num
 
 			TFileTypeItem *item;
 			dialog->FileTypes->Clear();
-			item = dialog->FileTypes->Add(); item->DisplayName = "s1p Files"; item->FileMask = "*.s1p";
-			item = dialog->FileTypes->Add(); item->DisplayName = "s2p Files"; item->FileMask = "*.s2p";
-			item = dialog->FileTypes->Add(); item->DisplayName = "snp Files"; item->FileMask = "*.s*p";
-			item = dialog->FileTypes->Add(); item->DisplayName = "All Files"; item->FileMask = "*.*";
-
-			dialog->FileTypeIndex = (num_chans <= 1) ? 1 : 2;
-//			dialog->DefaultExtension = (num_chans <= 1) ? "*.s1p" : "*.s2p";
+			item = dialog->FileTypes->Add();
+			item->DisplayName = (num_chans <= 1) ? String("S1P Files") : String("S2P Files");
+			item->FileMask = (num_chans <= 1) ? String("*.s1p") : String("*.s2p");
+			dialog->FileTypeIndex = 1;
 
 			dialog->Options.Clear();
 			dialog->Options = dialog->Options << fdoPathMustExist;
@@ -2568,19 +2602,7 @@ bool __fastcall CCommon::saveSParams(std::vector <t_data_point> &points, int num
 		}
 	}
 
-	String ext = ExtractFileExt(name).LowerCase();
-
-	if (ext.IsEmpty())
-	{
-		switch (num_chans)
-		{
-			case 1: name += ".s1p"; break;
-			case 2: name += ".s2p"; break;
-			case 3: name += ".s2p"; break;
-			case 4: name += ".s2p"; break;
-		}
-		ext = ExtractFileExt(name).LowerCase();
-	}
+	name = ensureSaveExtension(name, (num_chans <= 1) ? String(".s1p") : String(".s2p"));
 
 	if (name.IsEmpty())
 	{
@@ -2589,6 +2611,9 @@ bool __fastcall CCommon::saveSParams(std::vector <t_data_point> &points, int num
 		Application->RestoreTopMosts();
 		return false;
 	}
+
+	if (interactive_save && !confirmSaveFilename(name))
+		return false;
 
 	String s;
 	std::vector <String> buffer;
@@ -3006,7 +3031,8 @@ bool __fastcall CCommon::saveCSV(std::vector <t_data_point> &points, const int c
 
 	String name = cleanFilename(filename, true, true);
 
-	if (name.IsEmpty())
+	const bool interactive_save = name.IsEmpty();
+	if (interactive_save)
 	{
 		name = data_unit.m_vna_data.name.LowerCase() + "_" + FormatDateTime("yyyy-mm-dd_hh-nn-ss", Now()) + ".csv";
 
@@ -3024,7 +3050,7 @@ bool __fastcall CCommon::saveCSV(std::vector <t_data_point> &points, const int c
 			dialog->FilterIndex = 1;
 
 			dialog->Options.Clear();
-			dialog->Options = dialog->Options << ofHideReadOnly << ofPathMustExist << ofFileMustExist << ofEnableSizing;
+			dialog->Options = dialog->Options << ofHideReadOnly << ofPathMustExist << ofEnableSizing;
 
 			String path = ExcludeTrailingPathDelimiter(ExtractFilePath(Application->ExeName));
 			while (!path.IsEmpty())
@@ -3095,13 +3121,7 @@ bool __fastcall CCommon::saveCSV(std::vector <t_data_point> &points, const int c
 		}
 	}
 
-	String ext = ExtractFileExt(name).LowerCase();
-
-	if (ext.IsEmpty())
-	{
-		name += ".csv";
-		ext = ExtractFileExt(name).LowerCase();
-	}
+	name = ensureSaveExtension(name, ".csv");
 
 	if (name.IsEmpty())
 	{
@@ -3110,15 +3130,9 @@ bool __fastcall CCommon::saveCSV(std::vector <t_data_point> &points, const int c
 		Application->RestoreTopMosts();
 		return false;
 	}
-/*
-	if (ext != ".csv")
-	{
-		Application->NormalizeTopMosts();
-		Application->MessageBox(L"Only CSV extensions", L"Error", MB_ICONERROR | MB_OK);
-		Application->RestoreTopMosts();
+	if (interactive_save && !confirmSaveFilename(name))
 		return false;
-	}
-*/
+
 	// https://en.wikipedia.org/wiki/Comma-separated_values
 	// basically CSV files are free-for-all - no proper standard
 	String field_sep = ";";
@@ -3495,7 +3509,8 @@ String __fastcall CCommon::saveCalibrationFile(String filename, std::vector <t_c
 	// remove/replace any invalid filename characters
 	filename = cleanFilename(filename, true, true);
 
-	if (ask_filename || filename.IsEmpty())
+	const bool interactive_save = ask_filename || filename.IsEmpty();
+	if (interactive_save)
 	{
 		if (m_wsi.wki100_ver_major <= 5)   // windows xp
 		{
@@ -3509,7 +3524,7 @@ String __fastcall CCommon::saveCalibrationFile(String filename, std::vector <t_c
 			dialog->FilterIndex = 1;
 
 			dialog->Options.Clear();
-			dialog->Options = dialog->Options << ofHideReadOnly << ofPathMustExist << ofFileMustExist << ofEnableSizing;
+			dialog->Options = dialog->Options << ofHideReadOnly << ofPathMustExist << ofEnableSizing;
 
 			String path = ExcludeTrailingPathDelimiter(ExtractFilePath(filename));
 			if (path.IsEmpty())
@@ -3607,13 +3622,7 @@ String __fastcall CCommon::saveCalibrationFile(String filename, std::vector <t_c
 		}
 	}
 
-	String ext = ExtractFileExt(filename).LowerCase();
-
-	if (ext.IsEmpty())
-	{
-		filename += ".cal";
-		ext = ExtractFileExt(filename).LowerCase();
-	}
+	filename = ensureSaveExtension(filename, ".cal");
 
 	if (filename.IsEmpty())
 	{
@@ -3622,6 +3631,9 @@ String __fastcall CCommon::saveCalibrationFile(String filename, std::vector <t_c
 		Application->RestoreTopMosts();
 		return "";
 	}
+
+	if (interactive_save && !confirmSaveFilename(filename))
+		return "";
 
 	// example file format ..
 	//
@@ -3735,7 +3747,7 @@ void __fastcall CCommon::saveBitmap(Graphics::TBitmap *bm, String ID, String dia
 		dialog->Filter = "PNG {*.png}|*.png|BMP {*.bmp}|*.bmp|JPG {*.jpg *.jpeg}|*.jpg;*.jpeg|All files (*.*}|*.*";
 		dialog->FilterIndex = 1;
 
-		dialog->DefaultExt = "*.png";
+		dialog->DefaultExt = "";
 
 		dialog->Title = dialog_title.IsEmpty() ? String("Save image ..") : dialog_title;
 		dialog->FileName = filename;
@@ -3744,10 +3756,10 @@ void __fastcall CCommon::saveBitmap(Graphics::TBitmap *bm, String ID, String dia
 		const bool ok = dialog->Execute();
 		Application->RestoreTopMosts();
 
-		filename = dialog->FileName;
+		filename = imageSaveFilename(dialog->FileName, dialog->FilterIndex);
 		dialog->Free();
 
-		if (!ok)
+		if (!ok || !confirmSaveFilename(filename))
 			return;
 	}
 

@@ -301,6 +301,7 @@ void __fastcall TVNAScreenCaptureForm::saveBitmap(Graphics::TBitmap *bm, String 
 	filename = common.cleanFilename(filename, false, true);
 
 	SaveDialog1->Title    = dialog_title.IsEmpty() ? String("Save the image too ..") : dialog_title;
+	SaveDialog1->DefaultExt = "";
 	SaveDialog1->FileName = filename;
 
 	Application->NormalizeTopMosts();
@@ -310,7 +311,9 @@ void __fastcall TVNAScreenCaptureForm::saveBitmap(Graphics::TBitmap *bm, String 
 	if (!ok)
 		return;
 
-	filename = SaveDialog1->FileName;
+	filename = common.imageSaveFilename(SaveDialog1->FileName, SaveDialog1->FilterIndex);
+	if (!common.confirmSaveFilename(filename))
+		return;
 
 	if (filename.IsEmpty())
 	{

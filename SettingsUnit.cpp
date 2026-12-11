@@ -1023,6 +1023,14 @@ void __fastcall TSettingsForm::onThemeChange(TObject *Sender)
 void __fastcall TSettingsForm::GUIStyleComboBoxChange(TObject *Sender)
 {
 	settings.setColourStyle(GUIStyleComboBox->Text);
+	if (Form1)
+	{
+		Form1->MemorySpeedButton0->Invalidate();
+		Form1->MemorySpeedButton1->Invalidate();
+		Form1->MemorySpeedButton2->Invalidate();
+		Form1->MemorySpeedButton3->Invalidate();
+		Form1->MemorySpeedButton4->Invalidate();
+	}
 
 	GraphColourPaintBox->Invalidate();
 

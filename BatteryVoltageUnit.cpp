@@ -677,6 +677,7 @@ void __fastcall TBatteryVoltageForm::saveImage(const bool to_clipboard)
 
 	filename = common.cleanFilename(filename, false, true);
 
+	SaveDialog1->DefaultExt = "";
 	SaveDialog1->FileName = filename;
 
 	Application->NormalizeTopMosts();
@@ -686,7 +687,9 @@ void __fastcall TBatteryVoltageForm::saveImage(const bool to_clipboard)
 	if (!ok)
 		return;
 
-	filename = SaveDialog1->FileName;
+	filename = common.imageSaveFilename(SaveDialog1->FileName, SaveDialog1->FilterIndex);
+	if (!common.confirmSaveFilename(filename))
+		return;
 
 	if (filename.IsEmpty())
 	{

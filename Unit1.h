@@ -539,6 +539,8 @@ __published:
 
 
 private:
+	void __fastcall AutoFilterClick(TObject *Sender);
+	void __fastcall AutoFrequencyRangeClick(TObject *Sender);
 	int         m_screen_width;
 	int         m_screen_height;
 
@@ -662,7 +664,6 @@ private:
 
 	void __fastcall OnDeviceChange(TMessage &msg);
 
-	void __fastcall WMWindowPosChanging(TWMWindowPosChanging &msg);
 	void __fastcall WMInitGUI(TMessage &msg);
 	void __fastcall WMConnect(TMessage &msg);
 	void __fastcall WMDisconnect(TMessage &msg);
@@ -735,7 +736,6 @@ private:
 protected:
 	#pragma option push -vi-
 	BEGIN_MESSAGE_MAP
-		VCL_MESSAGE_HANDLER(WM_WINDOWPOSCHANGING, TWMWindowPosMsg, WMWindowPosChanging);
 
 		VCL_MESSAGE_HANDLER(WM_DEVICECHANGE, TMessage, OnDeviceChange);
 

@@ -155,6 +155,9 @@ private:
 	void __fastcall setBorderWidth(int value);
 
 public:
+	int autoFilterMode, autoFilterMem, autoFilterLevelMilli;
+	bool autoFilterRelative;
+	bool autoFrequencyRange, fitFrqAllVisible;
 	CSettings();
 	~CSettings();
 

@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "types.h"
+#include "AutoFilter.h"
 #include "settings.h"
 #include "common.h"
 #include "median_filter.h"
@@ -233,6 +234,7 @@ class CGraphs
 		void __fastcall drawDetails(const int graph, const int graph_type, const uint8_t chan_mask, const int mem, const int index, String title, String units, String s[], String s_value[], String min_max_fmt);
 
 		void __fastcall drawLogMagCalibrations(const int graph, const int graph_type, const uint8_t trace_mask, const bool show_marker_text);
+		void __fastcall drawAutoFilter(const int graph, const int graph_type, double min_db, double max_db);
 		void __fastcall drawLogMagS11S21(const int graph, const int graph_type, const uint8_t chan_mask, const bool show_marker_text, const bool retloss = false);
 		void __fastcall drawLinMagS11S21(const int graph, const int graph_type, const uint8_t chan_mask, const bool show_marker_text);
 		void __fastcall drawPhaseS11S21(const int graph, const int graph_type, const uint8_t chan_mask, const bool unwrap, const bool show_marker_text);
@@ -265,6 +267,32 @@ class CGraphs
 		void __fastcall drawGraph(const int graph, const int graph_type, const bool show_marker_text);
 
 	public:
+        // Display-only navigation; no sweep or calibration settings are written.
+        static void resetViewZoom();
+        static void viewSetFrequencyRange(double low,double high);
+        static int64_t viewFrequencyStart();
+        static int64_t viewFrequencyStop();
+        void viewSetYRange(int graph,int gt,double low,double high);
+        void syncViewY();
+        unsigned long viewYEpoch;
+        bool viewYActive[MAX_GRAPHS];
+        int viewYType[MAX_GRAPHS];
+        double viewYLow[MAX_GRAPHS], viewYHigh[MAX_GRAPHS];
+        AutoFilter::Cache autoFilterCache[MAX_GRAPHS];
+        bool viewWheel(int graph, int graphType, int x, int y, int delta, bool vertical, bool both);
+        bool viewPanStart(int graph, int graphType, int x, int y);
+        bool viewPanMove(int x, int y, bool middleDown);
+        bool viewPanEnd();
+        int viewGraphAt(int x, int y);
+        int viewGraphType[MAX_GRAPHS];
+        double viewRenderedMin[MAX_GRAPHS], viewRenderedMax[MAX_GRAPHS];
+        bool viewRenderedValid[MAX_GRAPHS];
+        bool viewDragging;
+        int viewDragGraph, viewDragX, viewDragY;
+        double viewDragLow, viewDragHigh, viewDragMin, viewDragMax;
+        unsigned long viewLastMiddle;
+        int viewLastX, viewLastY;
+        bool viewLastMiddleValid;
 		__fastcall CGraphs();
 		__fastcall ~CGraphs();
 
