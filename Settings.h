@@ -158,6 +158,7 @@ public:
 	int autoFilterMode, autoFilterMem, autoFilterLevelMilli;
 	bool autoFilterRelative;
 	bool autoFrequencyRange, fitFrqAllVisible;
+	bool memoryS11Only[MAX_MEMORIES];
 	CSettings();
 	~CSettings();
 

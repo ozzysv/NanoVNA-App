@@ -218,7 +218,7 @@ class CGraphs
 		void __fastcall drawFreqLines(const int graph, const int graph_type);
 		void __fastcall drawTimeDistLines(const int graph, const int mem);
 		void __fastcall drawNoneLinMagLines(const int graph, const bool left_side, const double level_min, const double level_max, double gamma, const double initial_step_size, String fmt, String units, const bool is_vswr = false);
-		void __fastcall drawMagLines(const int graph, const bool left_size, const double level_min, const double level_max, const double initial_step_size, String fmt, String units);
+		void __fastcall drawMagLines(const int graph, const bool left_size, const double level_min, const double level_max, const double initial_step_size, String fmt, String units, bool grid_lines=true);
 
 		void __fastcall drawSmithChart(const int graph, const int graph_type, const bool admittance, const float max_levels);
 		void __fastcall drawPolarChart(const int graph, const int graph_type, const float max_level);
@@ -235,6 +235,7 @@ class CGraphs
 
 		void __fastcall drawLogMagCalibrations(const int graph, const int graph_type, const uint8_t trace_mask, const bool show_marker_text);
 		void __fastcall drawAutoFilter(const int graph, const int graph_type, double min_db, double max_db);
+		void __fastcall drawCombinedS21VSWR(const int graph, const int graph_type, const bool show_marker_text);
 		void __fastcall drawLogMagS11S21(const int graph, const int graph_type, const uint8_t chan_mask, const bool show_marker_text, const bool retloss = false);
 		void __fastcall drawLinMagS11S21(const int graph, const int graph_type, const uint8_t chan_mask, const bool show_marker_text);
 		void __fastcall drawPhaseS11S21(const int graph, const int graph_type, const uint8_t chan_mask, const bool unwrap, const bool show_marker_text);
@@ -278,6 +279,13 @@ class CGraphs
         bool viewYActive[MAX_GRAPHS];
         int viewYType[MAX_GRAPHS];
         double viewYLow[MAX_GRAPHS], viewYHigh[MAX_GRAPHS];
+        bool viewRightActive[MAX_GRAPHS], viewRightMeasuredValid[MAX_GRAPHS];
+        double viewRightMeasuredLow[MAX_GRAPHS], viewRightMeasuredHigh[MAX_GRAPHS];
+        int viewPopupX;
+        double viewRightLow[MAX_GRAPHS], viewRightHigh[MAX_GRAPHS], viewRightMin[MAX_GRAPHS], viewRightMax[MAX_GRAPHS];
+        double viewDragRightMin, viewDragRightMax;
+        int combinedScaleType(int graph,int gt,int x);
+        void clearCombinedScaleZoom(int graph,int gt);
         AutoFilter::Cache autoFilterCache[MAX_GRAPHS];
         bool viewWheel(int graph, int graphType, int x, int y, int delta, bool vertical, bool both);
         bool viewPanStart(int graph, int graphType, int x, int y);
@@ -386,6 +394,7 @@ class CGraphs
 		bool __fastcall isTimeGraph(const int graph_type);
 
 		float __fastcall freqToX(const int graph, const int graph_type, const int64_t freq);
+		int __fastcall cursorMemoryIndex(const int mem, const int64_t Hz);
 		int64_t __fastcall xyToFreq(const int graph, const int graph_type, int x, int y);
 		bool __fastcall nearestPoint(const int graph, const int graph_type, const int x, const int y, const int max_pixel_dist, int &graph_num, int &mem, int &channel, int &index, int64_t &Hz, double &secs);
 

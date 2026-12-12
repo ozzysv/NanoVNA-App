@@ -305,7 +305,19 @@ enum t_graph_arrange : int
 #define GRAPH_TYPE_PHASE_VECTOR_S21			40
 #define GRAPH_TYPE_GJB_S11                41
 #define GRAPH_TYPE_RETLOSS_S11            42
-#define GRAPH_TYPE_SIZE                   43	// set this one to the number of graph types their are
+#define GRAPH_TYPE_LOGMAG_S21_VSWR_S11     43
+#define GRAPH_TYPE_COMBINED_VSWR_SCALE     44 // settings only, not a selectable graph
+#define GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11 45
+#define GRAPH_TYPE_LOGMAG_S21_PHASE_S21 46
+#define GRAPH_TYPE_COMBINED_RETLOSS_SCALE 47
+#define GRAPH_TYPE_COMBINED_PHASE_SCALE 48
+#define GRAPH_TYPE_SIZE 49
+inline bool isCombinedGraph(int gt) { return gt==GRAPH_TYPE_LOGMAG_S21_VSWR_S11 || gt==GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11 || gt==GRAPH_TYPE_LOGMAG_S21_PHASE_S21; }
+inline bool isCombinedRightScale(int gt) { return gt==GRAPH_TYPE_COMBINED_VSWR_SCALE || gt==GRAPH_TYPE_COMBINED_RETLOSS_SCALE || gt==GRAPH_TYPE_COMBINED_PHASE_SCALE; }
+inline int combinedRightScale(int gt) { return gt==GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11?GRAPH_TYPE_COMBINED_RETLOSS_SCALE:gt==GRAPH_TYPE_LOGMAG_S21_PHASE_S21?GRAPH_TYPE_COMBINED_PHASE_SCALE:GRAPH_TYPE_COMBINED_VSWR_SCALE; }
+inline bool isSelectableGraph(int gt) { return gt>=0 && gt<GRAPH_TYPE_SIZE && !isCombinedRightScale(gt); }
+inline int combinedColourChannel(int gt,int channel) { return gt==GRAPH_TYPE_LOGMAG_S21_PHASE_S21 && channel==0?2:channel; }
+inline const char* combinedRightName(int gt) { return gt==GRAPH_TYPE_COMBINED_RETLOSS_SCALE?"Return Loss":gt==GRAPH_TYPE_COMBINED_PHASE_SCALE?"Phase":"VSWR"; }
 
 // **************
 

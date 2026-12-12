@@ -15,6 +15,7 @@
 #include "spline.h"
 #include "Calibration.h"
 #include "AutoFilter.h"
+#include "CursorLookup.h"
 
 #pragma package(smart_init)
 
@@ -76,15 +77,30 @@ void CGraphs::syncViewY() {
     syncViewRange();
     if (viewYEpoch != viewEpoch) {
         viewYEpoch = viewEpoch;
-        for (int i=0;i<MAX_GRAPHS;++i) { viewYActive[i]=false; viewYType[i]=-1; }
+        for (int i=0;i<MAX_GRAPHS;++i) { viewYActive[i]=false; viewYType[i]=-1; viewRightActive[i]=false; }
     }
+}
+int CGraphs::combinedScaleType(int graph,int gt,int x) {
+    if(isCombinedGraph(gt) && graph>=0 && graph<MAX_GRAPHS && x>=m_graph_pos[graph].gx+m_graph_pos[graph].gw/2) return combinedRightScale(gt);
+    return gt;
+}
+void CGraphs::clearCombinedScaleZoom(int graph,int gt) {
+    if(graph<0 || graph>=MAX_GRAPHS) return;
+    if(isCombinedRightScale(gt)) viewRightActive[graph]=false;
+    if(isCombinedGraph(gt)) viewYActive[graph]=false;
 }
 void CGraphs::viewSetFrequencyRange(double low,double high) { setViewRange(low,high); }
 int64_t CGraphs::viewFrequencyStart() { return viewStartHz(); }
 int64_t CGraphs::viewFrequencyStop() { return viewStopHz(); }
 void CGraphs::viewSetYRange(int graph,int gt,double low,double high) {
     syncViewY();
-    if(graph<0 || graph>=MAX_GRAPHS || gt<0 || gt>=GRAPH_TYPE_SIZE || !isFrequencyGraph(gt) || high<=low) return;
+    if(graph<0 || graph>=MAX_GRAPHS || gt<0 || gt>=GRAPH_TYPE_SIZE || high<=low) return;
+    if(isCombinedRightScale(gt)){
+        settings.clipGraphMinMax(gt,high,low);
+        if(high>low){viewRightLow[graph]=low;viewRightHigh[graph]=high;viewRightActive[graph]=true;}
+        return;
+    }
+    if(!isFrequencyGraph(gt)) return;
     settings.clipGraphMinMax(gt,high,low);
     if(high>low) {viewYLow[graph]=low;viewYHigh[graph]=high;viewYActive[graph]=true;viewYType[graph]=gt;}
 }
@@ -104,6 +120,14 @@ bool CGraphs::viewWheel(int graph,int gt,int x,int y,int delta,bool vertical,boo
         const double low=double(viewStartHz()), high=double(viewStopHz());
         const double anchor=low+t*(high-low);
         setViewRange(anchor+(low-anchor)*scale,anchor+(high-anchor)*scale);
+    }
+    if((vertical || both) && viewRenderedValid[graph] && viewGraphType[graph]==gt && isCombinedGraph(gt) && (both || isCombinedRightScale(combinedScaleType(graph,gt,x)))) {
+        double t=1.0-double(y-m_graph_pos[graph].gy)/m_graph_pos[graph].gh; if(t<0)t=0; if(t>1)t=1;
+        double lo=viewRightMin[graph], hi=viewRightMax[graph], span=(hi-lo)*scale;
+        double a=lo+t*(hi-lo)-t*span,b=a+span;
+        settings.clipGraphMinMax(combinedRightScale(gt),b,a);
+        if(b>a){viewRightLow[graph]=a;viewRightHigh[graph]=b;viewRightActive[graph]=true;}
+        if(!both) return true;
     }
     if((vertical || both) && viewRenderedValid[graph] && viewGraphType[graph]==gt) {
         double t=1.0-double(y-m_graph_pos[graph].gy)/m_graph_pos[graph].gh;
@@ -129,12 +153,13 @@ bool CGraphs::viewPanStart(int graph,int gt,int x,int y) {
     if(graph<0 || graph>=MAX_GRAPHS || gt<0 || gt>=GRAPH_TYPE_SIZE || !isFrequencyGraph(gt)) return false;
     const unsigned long now=::GetTickCount();
     if(viewLastMiddleValid && now-viewLastMiddle<=::GetDoubleClickTime() && abs(x-viewLastX)<=4 && abs(y-viewLastY)<=4) {
-        resetViewZoom();viewDragging=false;viewLastMiddleValid=false;return true;
+        resetViewZoom();viewPopupX=-1;viewDragging=false;viewLastMiddleValid=false;return true;
     }
     viewLastMiddleValid=true;viewLastMiddle=now;viewLastX=x;viewLastY=y;
     viewDragging=true;viewDragGraph=graph;viewDragX=x;viewDragY=y;
     viewDragLow=double(viewStartHz());viewDragHigh=double(viewStopHz());
     viewDragMin=viewRenderedMin[graph];viewDragMax=viewRenderedMax[graph];
+    viewDragRightMin=viewRightMin[graph];viewDragRightMax=viewRightMax[graph];
     return true;
 }
 bool CGraphs::viewPanMove(int x,int y,bool middleDown) {
@@ -147,6 +172,11 @@ bool CGraphs::viewPanMove(int x,int y,bool middleDown) {
     const double shift=double(viewDragX-x)*(viewDragHigh-viewDragLow)/m_graph_pos[g].gw;
     setViewRange(viewDragLow+shift,viewDragHigh+shift);
     const int gt=viewGraphType[g];
+    if(isCombinedGraph(gt) && viewRightActive[g] && viewDragRightMax>viewDragRightMin) {
+        double dy=double(y-viewDragY)*(viewDragRightMax-viewDragRightMin)/m_graph_pos[g].gh;
+        double a=viewDragRightMin+dy,b=viewDragRightMax+dy;settings.clipGraphMinMax(combinedRightScale(gt),b,a);
+        if(b>a){viewRightLow[g]=a;viewRightHigh[g]=b;}
+    }
     if(gt>=0 && gt<GRAPH_TYPE_SIZE && viewYActive[g] && viewYType[g]==gt && viewDragMax>viewDragMin) {
         const double dy=double(y-viewDragY)*(viewDragMax-viewDragMin)/m_graph_pos[g].gh;
         double a=viewDragMin+dy,b=viewDragMax+dy;settings.clipGraphMinMax(gt,b,a);
@@ -293,8 +323,9 @@ void __fastcall convolve(	const float x[],	// input vector
 
 __fastcall CGraphs::CGraphs()
 {
+    viewPopupX=-1;
     viewYEpoch=0;
-    for(int i=0;i<MAX_GRAPHS;++i){viewYActive[i]=false;viewYType[i]=-1;viewYLow[i]=viewYHigh[i]=0;}
+    for(int i=0;i<MAX_GRAPHS;++i){viewYActive[i]=false;viewYType[i]=-1;viewYLow[i]=viewYHigh[i]=0;viewRightActive[i]=false;viewRightLow[i]=viewRightHigh[i]=0;viewRightMin[i]=1;viewRightMax[i]=10;viewRightMeasuredValid[i]=false;viewRightMeasuredLow[i]=viewRightMeasuredHigh[i]=0;}
     viewDragging=false;viewLastMiddleValid=false;viewLastMiddle=0;viewLastX=viewLastY=0;
     for(int i=0;i<MAX_GRAPHS;++i){viewRenderedValid[i]=false;viewGraphType[i]=-1;viewRenderedMin[i]=viewRenderedMax[i]=0;}
 
@@ -367,6 +398,7 @@ __fastcall CGraphs::CGraphs()
 		#endif
 
 		viewRenderedValid[graph]=false;
+        viewRightActive[graph]=false;
 		m_max[graph].channel = -1;
 		m_max[graph].index   = -1;
 		m_max[graph].value   = 0;
@@ -1254,6 +1286,9 @@ bool __fastcall CGraphs::isFrequencyGraph(const int graph_type)
 	{
 		case GRAPH_TYPE_LOGMAG_S11:
 		case GRAPH_TYPE_RETLOSS_S11:
+		case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11:
+		case GRAPH_TYPE_LOGMAG_S21_PHASE_S21:
+		case GRAPH_TYPE_LOGMAG_S21_VSWR_S11:
 		case GRAPH_TYPE_LOGMAG_S21:
 		case GRAPH_TYPE_LOGMAG_S11S21:
 		case GRAPH_TYPE_LINMAG_S11:
@@ -1774,6 +1809,7 @@ void __fastcall CGraphs::computeGraphMinMax(const int graph, const int graph_typ
 
     syncViewY();
     if(viewYType[graph]!=graph_type) viewYActive[graph]=false;
+    if(viewGraphType[graph]!=graph_type) viewRightActive[graph]=false;
     if(isFrequencyGraph(graph_type) && viewYActive[graph]) {min_lev=viewYLow[graph];max_lev=viewYHigh[graph];}
     viewRenderedMin[graph]=min_lev;viewRenderedMax[graph]=max_lev;
     viewGraphType[graph]=graph_type;viewRenderedValid[graph]=max_lev>min_lev;
@@ -1853,7 +1889,7 @@ bool __fastcall CGraphs::nearestPoint(const int graph, const int graph_type, con
 			{
 				for (int c = 0; c < MAX_CAL_TRACES; c++)
 				{
-					for (int i = 0; i < (int)m_line_points[g][m][c].size(); i++)
+					for (int i = 0; i < (int)m_line_points[g][m][c].size() && i < size; i++)
 					{
 						const float dx = m_line_points[g][m][c][i].x - x;
 						const float dy = m_line_points[g][m][c][i].y - y;
@@ -1878,11 +1914,11 @@ bool __fastcall CGraphs::nearestPoint(const int graph, const int graph_type, con
 			for (int m = 0; m < MAX_MEMORIES; m++)
 			{
 				const int size = data_unit.m_point_filt[m].size();
-				if (settings.memoryEnable[m] && size > 0)
+				if (settings.memoryEnable[m] && size > 0 && (!freq_mode || cursorMemoryIndex(m, xyToFreq(graph, graph_type, x, y))>=0))
 				{
 					for (int c = 0; c < MAX_CHANNELS; c++)
 					{
-						for (int i = 0; i < (int)m_line_points[g][m][c].size(); i++)
+						for (int i = 0; i < (int)m_line_points[g][m][c].size() && (!(freq_mode || smith_mode) || i < size); i++)
 						{
 							const float dx = m_line_points[g][m][c][i].x - x;
 							const float dy = m_line_points[g][m][c][i].y - y;
@@ -1923,10 +1959,12 @@ bool __fastcall CGraphs::nearestPoint(const int graph, const int graph_type, con
 	{
 		if (graph_type == GRAPH_TYPE_CAL_LOGMAG)
 		{
+			if(point_index >= (int)calibration_module.m_calibration.point.size()) return false;
 			Hz = calibration_module.m_calibration.point[point_index].HzCal;
 		}
 		else
 		{
+			if(point_index >= (int)data_unit.m_point_filt[point_mem].size()) return false;
 			Hz = data_unit.m_point_filt[point_mem][point_index].Hz;
 		}
 	}
@@ -3214,6 +3252,14 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
    #endif
 }
 
+int __fastcall CGraphs::cursorMemoryIndex(const int mem, const int64_t Hz)
+{
+    if(mem<0 || mem>=MAX_MEMORIES || !settings.memoryEnable[mem]) return -1;
+    const int n=data_unit.freqArraySize(mem);
+    if(n<=0) return -1;
+    return CursorLookup::nearest(data_unit.m_point_filt[mem], (size_t)n, Hz);
+}
+
 void __fastcall CGraphs::drawMouse(const int graph, const int graph_type, const double level_min, const double level_max, const double gamma)
 {
 	AnsiString s;
@@ -3301,7 +3347,7 @@ void __fastcall CGraphs::drawMouse(const int graph, const int graph_type, const 
 			if (!settings.memoryEnable[mem])
 				continue;
 
-			const int index = data_unit.indexFreq(Hz, mem);
+			const int index = cursorMemoryIndex(mem, Hz);
 			if (index < 0)
 				continue;
 
@@ -3313,10 +3359,13 @@ void __fastcall CGraphs::drawMouse(const int graph, const int graph_type, const 
 					continue;
 
 				const double level = levels[index];
+                if(!CursorLookup::finite(level)) continue;
 
-				const double value = nonLinear(level, level_min, level_max, gamma);
+				const bool right=(isCombinedGraph(graph_type) && channel==0);
+                const double lo=right?viewRightMin[graph]:level_min, hi=right?viewRightMax[graph]:level_max;
+                const double value = nonLinear(level, lo, hi, gamma);
 
-				int y = (gy + gh) - IROUND(value * y_scale);
+				int y = (gy + gh) - IROUND(value * gh/(hi-lo));
 				if (y < gy) y = gy;
 				else
 				if (y > (gy + gh)) y = gy + gh;
@@ -3355,6 +3404,7 @@ void __fastcall CGraphs::drawMouse(const int graph, const int graph_type, const 
 					continue;
 
 				const double level = levels[index];
+                if(!CursorLookup::finite(level)) continue;
 
 				const double value = nonLinear(level, level_min, level_max, gamma);
 
@@ -3381,9 +3431,9 @@ void __fastcall CGraphs::drawMouse(const int graph, const int graph_type, const 
 		{	// memories
 			if (m_index >= 0)
 			{
-				if (m_mem >= 0)
+				if (m_mem >= 0 && m_mem < MAX_MEMORIES)
 				{
-					const int channel = 0;
+					const int channel = !m_levels[m_mem][0].empty() ? 0 : 1;
 					const std::vector <float> &levels = m_levels[m_mem][channel];
 					if (m_mem <= 0)
 						s1.printf(L"   live %d/%u   ", 1 + m_index, levels.size());
@@ -3450,7 +3500,7 @@ void __fastcall CGraphs::drawMouse(const int graph, const int graph_type, const 
 			if (m_index >= 0)
 			{
 				const int channel = 0;
-				const std::vector <float> &levels = m_levels[m_mem][channel];
+				const std::vector <float> &levels = m_levels[0][channel];
 				if (m_mem <= 0)
 					s1.printf(L"   live %d/%u   ", 1 + m_index, levels.size());
 				else
@@ -4257,11 +4307,9 @@ void __fastcall CGraphs::drawMouseSmithPolar(const int graph, const int graph_ty
 	else
 	if (settings.memoryEnable[mem] && m_Hz > 0)
 	{
-		int index = data_unit.indexFreq(m_Hz, mem);
-		if (index < 0)
-			index = m_index;
+		int index = cursorMemoryIndex(mem, m_Hz);
 
-		if (index >= 0 && index < (int)data_unit.m_point_filt[mem].size())
+		if (index >= 0 && index < (int)data_unit.m_point_filt[mem].size() && index < (int)line_points.size())
 		{
 			const int x = line_points[index].x;
 			const int y = line_points[index].y;
@@ -5467,7 +5515,7 @@ void __fastcall CGraphs::drawNoneLinMagLines(const int graph, const bool left_si
 	#endif
 }
 
-void __fastcall CGraphs::drawMagLines(const int graph, const bool left_side, const double level_min, const double level_max, const double initial_step_size, String fmt, String units)
+void __fastcall CGraphs::drawMagLines(const int graph, const bool left_side, const double level_min, const double level_max, const double initial_step_size, String fmt, String units, bool grid_lines)
 {	// draw linear magnitude scale
 
 	if (m_graph_bm == NULL || graph < 0 || graph >= MAX_GRAPHS)
@@ -5591,7 +5639,9 @@ void __fastcall CGraphs::drawMagLines(const int graph, const bool left_side, con
 		#endif
 	}
 
-	if (graph == m_mouse.graph_v_scale && m_mouse.graph_v_scale >= 0 && m_mouse.graph_scale_pos >= 0)
+	if (graph == m_mouse.graph_v_scale && m_mouse.graph_v_scale >= 0 && m_mouse.graph_scale_pos >= 0 &&
+        (!isCombinedGraph(viewGraphType[graph]) ||
+         left_side==(m_mouse.x<gx+gw/2)))
 	{	// mouse is over the vertical graph scale
 		TRect rect;
 
@@ -5602,8 +5652,9 @@ void __fastcall CGraphs::drawMagLines(const int graph, const bool left_side, con
 
 		#if 1
 			//rect.Left   = 0;
-			rect.Left   = gx - 50;
-			rect.Right  = gx;
+			const bool right_hover = isCombinedGraph(viewGraphType[graph]) && !left_side;
+			rect.Left   = right_hover ? gx + gw : gx - 50;
+			rect.Right  = right_hover ? m_graph_pos[graph].x + m_graph_pos[graph].w : gx;
 			//rect.Right  = gx - 5;
 			rect.Top    = gy + (gh * (m_mouse.graph_scale_pos + 0)) / 3;
 			rect.Bottom = gy + (gh * (m_mouse.graph_scale_pos + 1)) / 3;
@@ -5644,18 +5695,18 @@ void __fastcall CGraphs::drawMagLines(const int graph, const bool left_side, con
 			Gdiplus::PathGradientBrush brush(&path);
 
 			#if 0
-				brush.SetCenterPoint(Gdiplus::Point(rect.Left + (rect.Width() * 1.0f), rect.Top + (rect.Height() / 2)));
+				brush.SetCenterPoint(Gdiplus::Point(right_hover ? rect.Left : rect.Right, rect.Top + (rect.Height() / 2)));
 			#else
 				switch (m_mouse.graph_scale_pos)
 				{
 					case 0:
-						brush.SetCenterPoint(Gdiplus::Point(rect.Left + (rect.Width() * 1.0f), rect.Top + 10));
+						brush.SetCenterPoint(Gdiplus::Point(right_hover ? rect.Left : rect.Right, rect.Top + 10));
 						break;
 					case 1:
-						brush.SetCenterPoint(Gdiplus::Point(rect.Left + (rect.Width() * 1.0f), (rect.Top + rect.Bottom) / 2));
+						brush.SetCenterPoint(Gdiplus::Point(right_hover ? rect.Left : rect.Right, (rect.Top + rect.Bottom) / 2));
 						break;
 					case 2:
-						brush.SetCenterPoint(Gdiplus::Point(rect.Left + (rect.Width() * 1.0f), rect.Bottom - 10));
+						brush.SetCenterPoint(Gdiplus::Point(right_hover ? rect.Left : rect.Right, rect.Bottom - 10));
 						break;
 				}
 			#endif
@@ -5699,7 +5750,7 @@ void __fastcall CGraphs::drawMagLines(const int graph, const bool left_side, con
 		#endif
 	}
 
-	if (!lines.empty())
+	if (grid_lines && !lines.empty())
 	{	// draw the graticule/grid lines
 
 		uint8_t grid_red, grid_grn, grid_blu;
@@ -7362,8 +7413,8 @@ void __fastcall CGraphs::drawPoints(const int graph, const int graph_type, std::
 	if (gw <= 10 || gh <= 10)
 		return;
 
-	if (points_f.size() < 4)	// spline needs at least 4 points to work
-		return;
+	if (points_f.size() < (isCombinedGraph(graph_type) ? 2 : 4)) return;
+	if(points_f.size()<4) draw_spline=false;
 
 	#ifndef USE_OPENGL
 		m_graph_bm->Canvas->Lock();
@@ -7724,7 +7775,7 @@ void __fastcall CGraphs::drawGraphLines(const int graph, const int graph_type)
 		{
 			for (int channel = 0; channel < MAX_CHANNELS; channel++)
 			{
-				if (m_line_points[graph][mem][channel].size() >= 3)
+				if (m_line_points[graph][mem][channel].size() >= (isCombinedGraph(graph_type) ? 2 : 3))
 				{
 					bool draw_spline = settings.splineEnable;
 					if (!smith_mode && draw_spline)
@@ -7732,7 +7783,19 @@ void __fastcall CGraphs::drawGraphLines(const int graph, const int graph_type)
 						const int x_dist = ABS(m_line_points[graph][mem][channel][1].x - m_line_points[graph][mem][channel][0].x);
 						draw_spline = (x_dist >= 3) ? true : false;
 					}
-					drawPoints(graph, graph_type, m_line_points[graph][mem][channel], draw_spline, line_width, settings.showPoints, settings.m_colours.line[mem][channel]);
+					if(graph_type==GRAPH_TYPE_LOGMAG_S21_PHASE_S21 && channel==0) {
+                        std::vector<t_pointf> segment;
+                        const std::vector<t_pointf>& points=m_line_points[graph][mem][channel];
+                        const std::vector<float>& levels=m_levels[mem][channel];
+                        for(unsigned int i=0;i<points.size() && i<levels.size();++i) {
+                            if(!CursorLookup::finite(levels[i]) || (i && (!CursorLookup::finite(levels[i-1]) || fabs(levels[i]-levels[i-1])>180.0))) {
+                                if(segment.size()>=2) drawPoints(graph,graph_type,segment,false,line_width,settings.showPoints,settings.m_colours.line[mem][2]);
+                                segment.clear();
+                            }
+                            if(CursorLookup::finite(levels[i])) segment.push_back(points[i]);
+                        }
+                        if(segment.size()>=2) drawPoints(graph,graph_type,segment,false,line_width,settings.showPoints,settings.m_colours.line[mem][2]);
+                    } else drawPoints(graph, graph_type, m_line_points[graph][mem][channel], draw_spline, line_width, settings.showPoints, settings.m_colours.line[mem][combinedColourChannel(graph_type,channel)]);
 				}
 			}
 		}
@@ -8070,14 +8133,14 @@ void __fastcall CGraphs::drawDetails(const int graph, const int graph_type, cons
 			{
 				max_s.printf(min_max_fmt.c_str(), m_max[graph].value);
 				max_s = common.trimTrailingZeros(max_s);	// remove any trailing decimal point
-				max_s = "max " + max_s + " " + units;
+				max_s = "max " + max_s + " " + (isCombinedGraph(graph_type)?String("dB"):units);
 				max_s = max_s.Trim();
 			}
 			if (m_min[graph].index >= 0)
 			{
 				min_s.printf(min_max_fmt.c_str(), m_min[graph].value);
 				min_s = common.trimTrailingZeros(min_s);	// remove any trailing decimal point
-				min_s = "min " + min_s + " " + units;
+				min_s = "min " + min_s + " " + (isCombinedGraph(graph_type)?String("dB"):units);
 				min_s = min_s.Trim();
 			}
 
@@ -8126,10 +8189,10 @@ void __fastcall CGraphs::drawDetails(const int graph, const int graph_type, cons
 				if (chan_mask & (1u << channel))
 				{
 					#ifndef USE_OPENGL
-						m_graph_bm->Canvas->Font->Color = settings.m_colours.line[mem][channel];
+						m_graph_bm->Canvas->Font->Color = settings.m_colours.line[mem][combinedColourChannel(graph_type,channel)];
 						m_graph_bm->Canvas->TextOut(x, y, mouse_s[channel]);
 					#else
-						GLrgba font_col = colourToGLcolour(settings.m_colours.line[mem][channel]);
+						GLrgba font_col = colourToGLcolour(settings.m_colours.line[mem][combinedColourChannel(graph_type,channel)]);
 						glColor3ub(font_col.r, font_col.g, font_col.b);
 						glTextOut(0, x, y, mouse_s[channel]);
 					#endif
@@ -8138,94 +8201,86 @@ void __fastcall CGraphs::drawDetails(const int graph, const int graph_type, cons
 			}
 		}
 	}
-	else
-	{	// memories graph
-		#ifndef USE_OPENGL
-			x += m_graph_bm->Canvas->TextWidth("   ");
-		#else
-			x += glTextWidth(0, "   ");
-		#endif
-//		if (chan_mask == 3)
-//			y -= th / 2;
-
-		if (mem >= 0)
-		{
-			String mouse_s[MAX_CHANNELS];
-
-			if (settings.memoryEnable[mem])
-			{
-				if (Hz > 0)
-				{
-					for (int channel = 0; channel < MAX_CHANNELS; channel++)
-					{
-						if (index >= 0 && index < (int)m_levels[mem][channel].size())
-						{
-							if (mem <= 0)
-								mouse_s[channel] = s[channel] + " live " + s_value[channel];
-							else
-								mouse_s[channel] = s[channel] + " mem-" + IntToStr(mem) + " " + s_value[channel];
-						}
-					}
-				}
-				else
-				{
-					for (int channel = 0; channel < MAX_CHANNELS; channel++)
-					{
-						if (mem <= 0)
-							mouse_s[channel] = s[channel] + " live ";
-						else
-							mouse_s[channel] = s[channel] + " mem-" + IntToStr(mem);
-					}
-				}
-			}
-
-			for (int channel = 0; channel < MAX_CHANNELS; channel++)
-			{
-				if (chan_mask & (1u << channel))
-				{
-					#ifndef USE_OPENGL
-						m_graph_bm->Canvas->Font->Color = settings.m_colours.line[mem][channel];
-						m_graph_bm->Canvas->TextOut(x, y, mouse_s[channel]);
-					#else
-						GLrgba font_col = colourToGLcolour(settings.m_colours.line[mem][channel]);
-						glColor3ub(font_col.r, font_col.g, font_col.b);
-						glTextOut(0, x, y, mouse_s[channel]);
-					#endif
-					y += th;
-				}
-			}
-		}
-		else
-		{
-			for (int channel = 0; channel < MAX_CHANNELS; channel++)
-			{
-				if (chan_mask & (1u << channel))
-				{
-					int tx = x;
-					for (int m = 0; m < MAX_MEMORIES; m++)
-					{
-						if (settings.memoryEnable[m])
-						{
-							String s2;
-							s2.printf(L" mem-%d", m);
-							s2 = s[channel] + s2;
-							#ifndef USE_OPENGL
-								m_graph_bm->Canvas->Font->Color = settings.m_colours.line[m][channel];
-								m_graph_bm->Canvas->TextOut(tx, y, s2);
-								tx += m_graph_bm->Canvas->TextWidth(s2 + " ");
-							#else
-								GLrgba font_col = colourToGLcolour(settings.m_colours.line[mem][channel]);
-								glColor3ub(font_col.r, font_col.g, font_col.b);
-								glTextOut(0, tx, y, s2);
-								tx += glTextWidth(0, s2 + " ");
-							#endif
-						}
-					}
-					y += th;
-				}
-			}
-		}
-	}
+    else
+    {   // One independent readout column for each enabled memory.
+        const int right = m_graph_pos[graph].x + m_graph_pos[graph].w - 5;
+        const int left = m_graph_pos[graph].x + 5;
+        const int bottom = gy + gh;
+        const int rows = ((chan_mask & 1)?1:0) + ((chan_mask & 2)?1:0);
+        const int blockHeight = rows * th;
+        const bool combined = isCombinedGraph(graph_type);
+        #ifndef USE_OPENGL
+            const int gap = m_graph_bm->Canvas->TextWidth("   ");
+        #else
+            const int gap = glTextWidth(0, "   ");
+        #endif
+        x += gap;
+        for(int m=0;m<MAX_MEMORIES;++m)
+        {
+            if(!settings.memoryEnable[m] || data_unit.freqArraySize(m)<=0) continue;
+            const int sample=cursorMemoryIndex(m, Hz);
+            String labels[MAX_CHANNELS];
+            int width=0;
+            for(int c=0;c<MAX_CHANNELS;++c)
+            {
+                if(!(chan_mask & (1u<<c))) continue;
+                const String prefix=s[c]+(m==0?String(" live "):String(" mem-")+IntToStr(m)+" ");
+                String value;
+                if(Hz>0)
+                {
+                    value=L"\x2014";
+                    const bool s21 = (graph_type==GRAPH_TYPE_REAL_IMAG_S21) ||
+                        (graph_type==GRAPH_TYPE_LOGMAG_S21_PHASE_S21 && c==0) || (c==1 && (combined || graph_type==GRAPH_TYPE_LOGMAG_S21 || graph_type==GRAPH_TYPE_LOGMAG_S11S21 || graph_type==GRAPH_TYPE_LINMAG_S21 || graph_type==GRAPH_TYPE_LINMAG_S11S21 || graph_type==GRAPH_TYPE_PHASE_S21 || graph_type==GRAPH_TYPE_PHASE_S11S21 || graph_type==GRAPH_TYPE_PHASE_UNWRAP_S21 || graph_type==GRAPH_TYPE_PHASE_UNWRAP_S11S21 || graph_type==GRAPH_TYPE_GROUP_DELAY_S21 || graph_type==GRAPH_TYPE_GROUP_DELAY_S11S21));
+                    if(!(s21 && settings.memoryS11Only[m]) && sample>=0 && sample<(int)m_levels[m][c].size() && CursorLookup::finite(m_levels[m][c][sample]))
+                    {
+                        if(graph_type==GRAPH_TYPE_GROUP_DELAY_S11 || graph_type==GRAPH_TYPE_GROUP_DELAY_S21 || graph_type==GRAPH_TYPE_GROUP_DELAY_S11S21 || graph_type==GRAPH_TYPE_SERIES_RJX_S11 || graph_type==GRAPH_TYPE_SERIES_RESISTANCE_S11 || graph_type==GRAPH_TYPE_SERIES_REACTANCE_S11 || graph_type==GRAPH_TYPE_PARALLEL_RJX_S11 || graph_type==GRAPH_TYPE_GJB_S11)
+                            value=common.valueToStr(m_levels[m][c][sample],true,false,"%#.6g");
+                        else
+                        {
+                            value.printf(L"%#.4g",m_levels[m][c][sample]);
+                            value=common.trimTrailingZeros(value);
+                        }
+                        value=(value+" "+(combined?(c==1 || graph_type==GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11?String("dB"):graph_type==GRAPH_TYPE_LOGMAG_S21_PHASE_S21?String("deg"):String("")):units)).Trim();
+                    }
+                }
+                labels[c]=prefix+value;
+                // Reserve space for ordinary numeric values to avoid most column jitter.
+                const String reserve=prefix+"-000.000 "+(combined?(c==1 || graph_type==GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11?String("dB"):graph_type==GRAPH_TYPE_LOGMAG_S21_PHASE_S21?String("deg"):String("")):units);
+                #ifndef USE_OPENGL
+                    int w=m_graph_bm->Canvas->TextWidth(labels[c]);
+                    const int reserved=m_graph_bm->Canvas->TextWidth(reserve);
+                #else
+                    int w=glTextWidth(0,labels[c]);
+                    const int reserved=glTextWidth(0,reserve);
+                #endif
+                if(w<reserved) w=reserved;
+                if(w>width) width=w;
+            }
+            if(x+width>right && x>left) { x=left; y+=blockHeight; if(y<gy) y=gy; }
+            if(y+blockHeight>bottom || x>=right) break;
+            int ty=y;
+            for(int c=0;c<MAX_CHANNELS;++c)
+            {
+                if(!(chan_mask & (1u<<c))) continue;
+                String label=labels[c];
+                #ifndef USE_OPENGL
+                    while(label.Length()>0 && m_graph_bm->Canvas->TextWidth(label)>right-x) label=label.SubString(1,label.Length()-1);
+                    m_graph_bm->Canvas->Font->Color=settings.m_colours.line[m][combinedColourChannel(graph_type,c)];
+                    m_graph_bm->Canvas->Brush->Color=settings.m_colours.background;
+                    m_graph_bm->Canvas->Brush->Style=bsSolid;
+                    m_graph_bm->Canvas->TextOut(x,ty,label);
+                    m_graph_bm->Canvas->Brush->Style=bsClear;
+                #else
+                    while(label.Length()>0 && glTextWidth(0,label)>right-x) label=label.SubString(1,label.Length()-1);
+                    GLrgba col=colourToGLcolour(settings.m_colours.line[m][combinedColourChannel(graph_type,c)]);
+                    glColor3ub(col.r,col.g,col.b);
+                    glTextOut(0,x,ty,label);
+                #endif
+                ty+=th;
+            }
+            x+=width+gap;
+        }
+    }
 
 	#ifndef USE_OPENGL
 		m_graph_bm->Canvas->Font = font;
@@ -8434,9 +8489,248 @@ void __fastcall CGraphs::drawAutoFilter(const int graph, const int graph_type, d
  c->Brush->Color=settings.m_colours.background; c->Brush->Style=bsSolid;
  const int th=c->TextHeight("Hq")+1; int w=0;
  for(int i=0;i<n;++i) if(c->TextWidth(lines[i])>w) w=c->TextWidth(lines[i]);
- if(w+10<gw && n*th+10<gh) { int y=gy+gh-n*th-6; c->FillRect(TRect(gx+4,y-2,gx+w+10,y+n*th+2)); for(int i=0;i<n;++i)c->TextOut(gx+7,y+i*th,lines[i]); }
+ if(w+10<gw && n*th+10<gh) {
+  const int y=gy+gh-n*th-6;
+  const int bx=gx+4, by=y-2, bw=w+6, bh=n*th+4;
+  // Blend only the background (30% opacity); keep the text fully opaque.
+  // Resolve the system GDI function without adding a linker dependency.
+  typedef BOOL (WINAPI *BlendProc)(HDC,int,int,int,int,HDC,int,int,int,int,BLENDFUNCTION);
+  HMODULE gdi=GetModuleHandleW(L"gdi32.dll");
+  BlendProc blend=gdi ? (BlendProc)GetProcAddress(gdi,"GdiAlphaBlend") : NULL;
+  if(blend) {
+   HDC dst=c->Handle;
+   HDC src=CreateCompatibleDC(dst);
+   if(src) {
+    HBITMAP bm=CreateCompatibleBitmap(dst,1,1);
+    if(bm) {
+     HGDIOBJ previous=SelectObject(src,bm);
+     if(previous && previous!=HGDI_ERROR) {
+      RECT rect={0,0,1,1};
+      HBRUSH brush=CreateSolidBrush((COLORREF)ColorToRGB(settings.m_colours.background));
+      if(brush) {
+       if(::FillRect(src,&rect,brush)) {
+        BLENDFUNCTION bf={AC_SRC_OVER,0,77,0};
+        blend(dst,bx,by,bw,bh,src,0,0,1,1,bf);
+       }
+       DeleteObject(brush);
+      }
+      SelectObject(src,previous);
+     }
+     DeleteObject(bm);
+    }
+    DeleteDC(src);
+   }
+  }
+  // Even if blending is unavailable, do not erase the underlying graph.
+  c->Brush->Style=bsClear;
+  for(int i=0;i<n;++i)c->TextOut(gx+7,y+i*th,lines[i]);
+ }
  c->Brush->Style=bsClear;
 #endif
+}
+
+// Combined frequency plot: channel 1 is the primary dB axis, channel 0 the secondary VSWR axis.
+void __fastcall CGraphs::drawCombinedS21VSWR(const int graph, const int graph_type, const bool show_marker_text)
+{
+    if (!m_graph_bm || graph<0 || graph>=MAX_GRAPHS) return;
+    for(int m=0;m<MAX_MEMORIES;++m) for(int c=0;c<MAX_CHANNELS;++c) {
+        m_levels[m][c].clear(); m_line_points[graph][m][c].clear();
+    }
+    const int gy=m_graph_pos[graph].gy, gh=m_graph_pos[graph].gh, gw=m_graph_pos[graph].gw;
+    if(gw<=10 || gh<=10 || viewStartHz()<=0 || viewSpanHz()<=0) return;
+    if(data_unit.m_vna_data.type==UNIT_TYPE_TINYSA) { drawDetails(graph,graph_type,"Combined graph: VNA data required"); return; }
+    const bool phase=graph_type==GRAPH_TYPE_LOGMAG_S21_PHASE_S21;
+    const bool rl=graph_type==GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11;
+    const int rightType=combinedRightScale(graph_type);
+    const String rightName=phase?String("Phase"):rl?String("RL"):String("VSWR");
+    const String rightUnits=phase?String(" deg"):rl?String(" dB"):String("");
+    const String title=phase?String("S21 LogMag + S21 Phase"):rl?String("S21 LogMag + S11 Return Loss"):String("S21 LogMag + S11 VSWR");
+    syncViewY();
+    for(int m=0;m<MAX_MEMORIES;++m) {
+        if(!settings.memoryEnable[m]) continue;
+        const int n=data_unit.freqArraySize(m);
+        if(n<=0) continue;
+        const bool norm=settings.normalisationEnabled && (int)data_unit.m_point_norm.size()==n;
+        for(int i=0;i<n;++i) {
+            if(!phase || !settings.memoryS11Only[m]) {
+                float v;
+                if(phase) {
+                    v=data_unit.phase(data_unit.m_point_filt[m][i].sParam[1]);
+                    if(norm) v-=data_unit.phase(data_unit.m_point_norm[i].sParam[1]);
+                    v*=rad_2_deg;
+                    if(CursorLookup::finite(v)) { while(v>180) v-=360; while(v< -180) v+=360; }
+                } else if(rl) {
+                    v=-data_unit.gain10(data_unit.m_point_filt[m][i].sParam[0]);
+                    if(norm) v+=data_unit.gain10(data_unit.m_point_norm[i].sParam[0]);
+                    if(v>200) v=200; if(v< -200) v=-200;
+                } else {
+                    v=data_unit.VSWR(data_unit.m_point_filt[m][i].sParam[0]);
+                    if(!(v>=1)) v=VSWR_MAX; if(v>VSWR_MAX) v=VSWR_MAX;
+                }
+                m_levels[m][0].push_back(v);
+            }
+            if(!settings.memoryS11Only[m]) {
+                float d=data_unit.gain10(data_unit.m_point_filt[m][i].sParam[1]);
+                if(norm) d-=data_unit.gain10(data_unit.m_point_norm[i].sParam[1]);
+                if(!(d>=-300)) d=-300; if(d>300) d=300;
+                m_levels[m][1].push_back(d);
+            }
+        }
+    }
+    // Do not linearly smooth wrapped phase across +/-180 degrees.
+    std::vector<float> phaseRaw[MAX_MEMORIES];
+    if(phase) for(int m=0;m<MAX_MEMORIES;++m) phaseRaw[m].swap(m_levels[m][0]);
+    traceSmooth(graph,graph_type);
+    if(phase) for(int m=0;m<MAX_MEMORIES;++m) phaseRaw[m].swap(m_levels[m][0]);
+    // Calculate primary-axis extrema using S21 only, preserving the original values.
+    std::vector<float> right[MAX_MEMORIES];
+    for(int m=0;m<MAX_MEMORIES;++m) right[m].swap(m_levels[m][0]);
+    computeTraceMinMax(graph,graph_type);
+    double hi=0,lo=-60;
+    computeGraphMinMax(graph,graph_type,hi,lo);
+    for(int m=0;m<MAX_MEMORIES;++m) right[m].swap(m_levels[m][0]);
+    const t_graph_setting *gs=&settings.m_graph_setting[graph_type];
+    t_graph_setting *rs=&settings.m_graph_setting[rightType];
+    double rlo=rs->min,rhi=rs->max, measuredLo=0,measuredHi=0; bool found=false;
+    for(int m=0;m<MAX_MEMORIES;++m) for(int i=0;i<(int)m_levels[m][0].size();++i) {
+        const int64_t hz=data_unit.m_point_filt[m][i].Hz;
+        if(hz<viewStartHz() || hz>viewStopHz()) continue;
+        const double v=m_levels[m][0][i];
+        if(!CursorLookup::finite(v)) continue;
+        if(!found || v<measuredLo) measuredLo=v;
+        if(!found || v>measuredHi) measuredHi=v;
+        found=true;
+    }
+    if(found) {
+		// fetch the max measured value
+		if (rs->auto_max)
+		{
+			if (settings.autoScalePeakHold)
+			{
+				if (rs->max <= measuredHi)
+				{	// do a peak hold to stop the graph jumping up and down
+					rs->max = measuredHi;
+					rs->auto_max_hold_count = AUTO_PEAK_HOLD_COUNT;
+				}
+				else
+				if (rs->auto_max_hold_count > 0)
+				{
+					// if it's still within 10% of the max then maintain the hold
+					const double range = fabs(rs->max - rs->min);
+					if (measuredHi >= (rs->max - (range * 0.1)))
+						rs->auto_max_hold_count = AUTO_PEAK_HOLD_COUNT;
+					else
+						rs->auto_max_hold_count--;
+				}
+				else
+				{
+					const double range = fabs(rs->max - rs->min);
+					rs->max -= range * 0.01;
+					if (rs->max <= measuredHi)
+					{
+						rs->max = measuredHi;
+						rs->auto_max_hold_count = AUTO_PEAK_HOLD_COUNT;
+					}
+				}
+				rhi = rs->max;
+			}
+			else
+			{
+				rhi = measuredHi;
+				rs->auto_max_hold_count = 0;
+			}
+		}
+
+		// fetch the min measured value
+		if (rs->auto_min)
+		{
+			if (settings.autoScalePeakHold)
+			{
+				if (rs->min >= measuredLo)
+				{	// do a peak hold to stop the graph jumping up and down
+					rs->min = measuredLo;
+					rs->auto_min_hold_count = AUTO_PEAK_HOLD_COUNT;
+				}
+				else
+				if (rs->auto_min_hold_count > 0)
+				{
+					// if it's still within 10% of the min then maintain the hold
+					const double range = fabs(rs->max - rs->min);
+					if (measuredLo <= (rs->min + (range * 0.1)))
+						rs->auto_min_hold_count = AUTO_PEAK_HOLD_COUNT;
+					else
+						rs->auto_min_hold_count--;
+				}
+				else
+				{
+					const double range = fabs(rs->max - rs->min);
+					rs->min += range * 0.01;
+					if (rs->min >= measuredLo)
+					{
+						rs->min = measuredLo;
+						rs->auto_min_hold_count = AUTO_PEAK_HOLD_COUNT;
+					}
+				}
+				rlo = rs->min;
+			}
+			else
+			{
+				rlo = measuredLo;
+				rs->auto_min_hold_count = 0;
+			}
+		}
+    }
+    settings.clipGraphMinMax(rightType,rhi,rlo);
+    if(viewRightActive[graph]) {rlo=viewRightLow[graph];rhi=viewRightHigh[graph];}
+    if(hi<=lo || rhi<=rlo) return;
+    viewRightMin[graph]=rlo;viewRightMax[graph]=rhi;
+    viewRightMeasuredValid[graph]=found; viewRightMeasuredLow[graph]=measuredLo; viewRightMeasuredHigh[graph]=measuredHi;
+    drawFreqLines(graph,graph_type);
+    drawMagLines(graph,true,lo,hi,0.00001,"%#.4f"," dB");
+    drawMagLines(graph,false,rlo,rhi,0.00001,"%#.4f",rightUnits,false);
+    for(int m=0;m<MAX_MEMORIES;++m) for(int c=0;c<2;++c) {
+        const double a=c==0?rlo:lo,b=c==0?rhi:hi;
+        const int n=m_levels[m][c].size();
+        m_line_points[graph][m][c].resize(n);
+        for(int i=0;i<n;++i) {
+            m_line_points[graph][m][c][i].x=freqToX(graph,graph_type,data_unit.m_point_filt[m][i].Hz);
+            m_line_points[graph][m][c][i].y=CursorLookup::finite(m_levels[m][c][i]) ? gy+gh-(m_levels[m][c][i]-a)*gh/(b-a) : gy+gh+1;
+        }
+    }
+    drawGraphLines(graph,graph_type);
+    if(gs->show_markers) {
+        bool first=true, details=true;
+        for(int m=0;m<MAX_MEMORIES;++m) {
+            if(!settings.memoryEnable[m]) continue;
+            for(int c=1;c>=0;--c) if(!m_levels[m][c].empty()) {
+                drawMarkers(graph,m,c,c==0?rlo:lo,c==0?rhi:hi,c==0?AnsiString(rightUnits):AnsiString(" dB"),1.0f,first); first=false;
+            }
+            // Each marker's inline label retains its own physical units. A compact
+            // dual-value readout is supplied by the existing cursor details below.
+            if(details && show_marker_text && settings.showMarkersOnGraph && !m_levels[m][0].empty()) {
+                if(!m_levels[m][1].empty()) drawMarkersOnGraph(graph,m,0,1,"",rightName+rightUnits+" ","S21 dB ");
+                else drawMarkersOnGraph(graph,m,0,rightUnits,rightName+" ");
+                details=false;
+            }
+        }
+    }
+    // Extrema markers and automatic filter analysis refer exclusively to the dB axis.
+    for(int m=0;m<MAX_MEMORIES;++m) right[m].swap(m_levels[m][0]);
+    if(gs->show_max_marker) drawMaxMarkers(graph,graph_type,lo,hi,1.0f,"dB","","S21");
+    if(gs->show_min_marker) drawMinMarkers(graph,graph_type,lo,hi,1.0f,"dB","","S21");
+    for(int m=0;m<MAX_MEMORIES;++m) right[m].swap(m_levels[m][0]);
+    if(m_mouse.Hz>0) drawMouse(graph,graph_type,lo,hi,1.0f);
+    String names[MAX_CHANNELS], values[MAX_CHANNELS]; names[0]=rightName; names[1]="S21";
+    int mem=m_mouse.point_mem, index=m_mouse.point_index;
+    if(mem<0) mem=data_unit.firstUsedMem();
+    if(mem>=0 && mem<MAX_MEMORIES && index>=0 && m_mouse.Hz>0) for(int c=0;c<2;++c) {
+        if(index<(int)m_levels[mem][c].size()) {
+            values[c].printf(L"%.4g",m_levels[mem][c][index]);
+            values[c]+=(c==1?String(" dB"):rightUnits);
+        }
+    }
+    drawDetails(graph,graph_type,3,mem,index,title,"",names,values,"%#.4f");
+    drawAutoFilter(graph,graph_type,lo,hi);
 }
 
 void __fastcall CGraphs::drawLogMagS11S21(const int graph, const int graph_type, const uint8_t chan_mask, const bool show_marker_text, const bool retloss)
@@ -13939,6 +14233,9 @@ void __fastcall CGraphs::drawGraph(const int graph, const int graph_type, const 
 	switch (graph_type)
 	{
 		case GRAPH_TYPE_LOGMAG_S11:             drawLogMagS11S21(graph, graph_type, 0x01, show_marker_text);     break;
+		case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11:
+		case GRAPH_TYPE_LOGMAG_S21_PHASE_S21:
+		case GRAPH_TYPE_LOGMAG_S21_VSWR_S11:    drawCombinedS21VSWR(graph, graph_type, show_marker_text); break;
 		case GRAPH_TYPE_LOGMAG_S21:             drawLogMagS11S21(graph, graph_type, 0x02, show_marker_text);     break;
 		case GRAPH_TYPE_LOGMAG_S11S21:          drawLogMagS11S21(graph, graph_type, 0x03, show_marker_text);     break;
 //		case GRAPH_TYPE_LOGMAG_S11S21S21S22:    drawLogMagS11S21(graph, graph_type, 0x0f, show_marker_text);     break;
@@ -14142,6 +14439,8 @@ void __fastcall CGraphs::onPaint(TObject *Sender,
 	for (int graph = 0; graph < MAX_GRAPHS; graph++)
 	{
 		viewRenderedValid[graph]=false;
+        viewRightMeasuredValid[graph]=false;
+        if(!isCombinedGraph(graph_type[graph]) || viewGraphType[graph]!=graph_type[graph]) viewRightActive[graph]=false;
 		m_max[graph].channel = -1;
 		m_max[graph].index   = -1;
 		m_max[graph].value   = 0;
@@ -14354,6 +14653,8 @@ void __fastcall CGraphs::glRenderScene(TObject *Sender, const bool show_marker_t
 	for (int graph = 0; graph < MAX_GRAPHS; graph++)
 	{
 		viewRenderedValid[graph]=false;
+        viewRightMeasuredValid[graph]=false;
+        if(!isCombinedGraph(graph_type[graph]) || viewGraphType[graph]!=graph_type[graph]) viewRightActive[graph]=false;
 		m_max[graph].channel = -1;
 		m_max[graph].index   = -1;
 		m_max[graph].value   = 0;

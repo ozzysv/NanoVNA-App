@@ -74,6 +74,7 @@ __published:	// IDE-managed Components
 	TMenuItem *N6;
 	TMenuItem *Automaxscale1;
 	TMenuItem *Autominscale1;
+	TMenuItem *Autoscalepeakhold1;
 	TMenuItem *Scaletominmaxvalues1;
 	TMenuItem *Scaletomaxvalue1;
 	TMenuItem *Scaletominvalue1;
@@ -124,6 +125,7 @@ __published:	// IDE-managed Components
 	void __fastcall Setasstopfrequency1Click(TObject *Sender);
 	void __fastcall Automaxscale1Click(TObject *Sender);
 	void __fastcall Autominscale1Click(TObject *Sender);
+	void __fastcall Autoscalepeakhold1Click(TObject *Sender);
 	void __fastcall Scaletominmaxvalues1Click(TObject *Sender);
 	void __fastcall Scaletomaxvalue1Click(TObject *Sender);
 	void __fastcall Scaletominvalue1Click(TObject *Sender);

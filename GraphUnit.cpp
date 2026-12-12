@@ -243,6 +243,9 @@ void __fastcall TGraphForm::createGraphTypeMenus()
 				case 39: graph_type = GRAPH_TYPE_TDR_LOG_LP_IMPULSE_S11; s = "TDR log low pass impulse S11";    break;
 				case 40: graph_type = GRAPH_TYPE_TDR_LOG_BP_S11;         s = "TDR log band pass S11";           break;
 				case 41: graph_type = GRAPH_TYPE_TDR_IMPEDANCE_S11;      s = "TDR |impedance S11|";               break;
+				case 42: graph_type = GRAPH_TYPE_LOGMAG_S21_VSWR_S11; s = "S21 LogMag + S11 VSWR"; break;
+                case 43: graph_type = GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11; s = "S21 LogMag + S11 Return Loss"; break;
+                case 44: graph_type = GRAPH_TYPE_LOGMAG_S21_PHASE_S21; s = "S21 LogMag + S21 Phase"; break;
 //				case 42: graph_type = GRAPH_TYPE_PHASE_VECTOR_S11;       s = "Phase vector S11";                break;
 //				case 43: graph_type = GRAPH_TYPE_PHASE_VECTOR_S21;       s = "Phase vector S21";                break;
 			}
@@ -252,8 +255,8 @@ void __fastcall TGraphForm::createGraphTypeMenus()
 
 			TMenuItem *menu_item;
 
-			const bool column_break = (i == ((3 + GRAPH_TYPE_SIZE) / 2)) ? true : false;
-			const bool line_break  = (graph_type == GRAPH_TYPE_SMITH_S11 || graph_type == GRAPH_TYPE_PHASE_VECTOR_S11 || graph_type == GRAPH_TYPE_TDR_LIN_LP_IMPULSE_S11 || graph_type == GRAPH_TYPE_GJB_S11) ? true : false;
+			const bool column_break = (i == 24) ? true : false;
+			const bool line_break  = (graph_type == GRAPH_TYPE_SMITH_S11 || graph_type == GRAPH_TYPE_PHASE_VECTOR_S11 || graph_type == GRAPH_TYPE_TDR_LIN_LP_IMPULSE_S11 || graph_type == GRAPH_TYPE_GJB_S11 || graph_type == GRAPH_TYPE_LOGMAG_S21_VSWR_S11) ? true : false;
 
 			// add it to the graph popup menu
 			if (column_break || line_break)
@@ -631,8 +634,9 @@ void __fastcall TGraphForm::GraphPaintBoxMouseDown(TObject *Sender, TMouseButton
 
 			if (graphs.isFrequencyGraph(graph_type))
             {
-                graphs.m_mouse.down_min=graphs.viewRenderedMin[graph];
-                graphs.m_mouse.down_max=graphs.viewRenderedMax[graph];
+                const bool right=isCombinedRightScale(graphs.combinedScaleType(graph,graph_type,X));
+                graphs.m_mouse.down_min=right?graphs.viewRightMin[graph]:graphs.viewRenderedMin[graph];
+                graphs.m_mouse.down_max=right?graphs.viewRightMax[graph]:graphs.viewRenderedMax[graph];
             }
             else if (graphs.isTDRGraph(graph_type))
 			{
@@ -936,10 +940,13 @@ void __fastcall TGraphForm::GraphPaintBoxMouseMove(TObject *Sender, TShiftState 
 		{
 			if (graphs.m_mouse.graph_v_scale_drag < 0 && graphs.m_mouse.graph_h_scale_drag < 0 && graphs.m_mouse.down_marker < 0)
 			{
-				if (mx >= (gx - 50) && mx <= (gx - 5) && my >= gy && my <= (gy + gh))
+				if (gh > 0 && gw > 0 && my >= gy && my <= (gy + gh) &&
+                    ((mx >= (gx - 50) && mx <= (gx - 5)) ||
+                     (isCombinedGraph(gt) && mx > gx + gw &&
+                      mx < graphs.m_graph_pos[graph].x + graphs.m_graph_pos[graph].w)))
 				{	// graph v-scale
 					graphs.m_mouse.graph_v_scale   = graph;
-					graphs.m_mouse.graph_scale_pos = ((my - gy) * 3) / gh;	// 0 to 2 (top/mid/bot)
+					graphs.m_mouse.graph_scale_pos = (my == gy + gh) ? 2 : ((my - gy) * 3) / gh;	// 0 to 2 (top/mid/bot)
 				}
 				else
 				if (mx >= gx && mx <= (gx + gw) && my >= (gy + gh + 5) && my <= (gy + gh + 30))
@@ -1025,13 +1032,13 @@ void __fastcall TGraphForm::GraphPaintBoxMouseMove(TObject *Sender, TShiftState 
 							mem = data_unit.firstUsedMem(true, ++mem);
 							if (mem < 0)
 								break;
-							index = data_unit.indexFreq(m_Hz, mem);
+							index = graphs.cursorMemoryIndex(mem, m_Hz);
 						}
 
 						if (mem >= 0 && mem < MAX_MEMORIES && index >= 0 && index < (int)data_unit.m_point_filt[mem].size())
 						{
 							m_index = index;
-							m_Hz    = data_unit.m_point_filt[mem][m_index].Hz;	// snap to the sweep point frequency
+							m_mem   = mem; // keep the actual mouse frequency when not snapped
 						}
 					}
 				}
@@ -1244,7 +1251,7 @@ void __fastcall TGraphForm::GraphPaintBoxMouseMove(TObject *Sender, TShiftState 
                 const double dy=double(graphs.m_mouse.y-graphs.m_mouse.down_y)*(high-low)/graphs.m_graph_pos[graph].gh;
                 if(pos<=1) high+=dy;
                 if(pos>=1) low+=dy;
-                graphs.viewSetYRange(graph,graph_type,low,high);
+                graphs.viewSetYRange(graph,graphs.combinedScaleType(graph,graph_type,graphs.m_mouse.down_x),low,high);
             }
         }
         else if (graphs.isTDRGraph(graph_type))
@@ -1824,12 +1831,22 @@ void __fastcall TGraphForm::AutoFilterClick(TObject *Sender)
 void __fastcall TGraphForm::GraphPopupMenuPopup(TObject *Sender)
 {
 	afPopulate(afGetRoot(GraphPopupMenu, Showminmarker1), AutoFilterClick);
+	graphs.viewPopupX=graphs.m_mouse.x;
 	m_popup_menu_mouse_Hz     = graphs.m_mouse.Hz;
 	m_popup_menu_mouse_marker = graphs.m_mouse.marker_index;
 	m_popup_menu_mouse_graph  = graphs.m_mouse.graph;
 
 	if (m_popup_menu_mouse_graph < 0 && graphs.m_mouse.graph_v_scale >= 0)
 		 m_popup_menu_mouse_graph = graphs.m_mouse.graph_v_scale;
+
+    if (isCombinedGraph(m_graph_type) &&
+        graphs.m_graph_pos[0].gw>0 && graphs.m_graph_pos[0].gh>0 &&
+        graphs.viewPopupX>graphs.m_graph_pos[0].gx+graphs.m_graph_pos[0].gw &&
+        graphs.viewPopupX<graphs.m_graph_pos[0].x+graphs.m_graph_pos[0].w &&
+        graphs.m_mouse.y>=graphs.m_graph_pos[0].gy &&
+        graphs.m_mouse.y<=graphs.m_graph_pos[0].gy+graphs.m_graph_pos[0].gh)
+        m_popup_menu_mouse_graph=0;
+
 
 	t_marker_freq marker_freq;
 	t_marker_time marker_time;
@@ -1933,7 +1950,10 @@ void __fastcall TGraphForm::GraphPopupMenuPopup(TObject *Sender)
 		Setascenterfrequency1->Enabled = false;
 	}
 
-	if (gs == NULL)
+	Autoscalepeakhold1->Checked = settings.autoScalePeakHold;
+	const int scale_type=graphs.combinedScaleType(0,graph_type,graphs.viewPopupX);
+	const t_graph_setting *scale_gs=gs ? &settings.m_graph_setting[scale_type] : NULL;
+	if (scale_gs == NULL)
 	{
 		Automaxscale1->Enabled = false;
 		Autominscale1->Enabled = false;
@@ -1952,7 +1972,7 @@ void __fastcall TGraphForm::GraphPopupMenuPopup(TObject *Sender)
 		bool enable_max_option = true;
 		bool enable_min_option = true;
 
-		switch (graph_type)
+		switch (scale_type)
 		{
 			case GRAPH_TYPE_SMITH_S11:
 			case GRAPH_TYPE_SMITH_S21:
@@ -1976,8 +1996,8 @@ void __fastcall TGraphForm::GraphPopupMenuPopup(TObject *Sender)
 		Automaxscale1->Enabled = enable_max_option;
 		Autominscale1->Enabled = enable_min_option;
 
-		Automaxscale1->Checked = enable_max_option ? gs->auto_max : false;
-		Autominscale1->Checked = enable_min_option ? gs->auto_min : false;
+		Automaxscale1->Checked = enable_max_option ? scale_gs->auto_max : false;
+		Autominscale1->Checked = enable_min_option ? scale_gs->auto_min : false;
 
 		Scaletominmaxvalues1->Enabled = enable_max_option && enable_min_option;
 		Scaletomaxvalue1->Enabled = enable_max_option;
@@ -1987,7 +2007,7 @@ void __fastcall TGraphForm::GraphPopupMenuPopup(TObject *Sender)
 
 		if (enable_max_option)
 		{
-			s.printf(L"%0.5f", gs->max);
+			s.printf(L"%0.5f", scale_gs->max);
 			// remove trailing zero's and unneeded decimal points
 			if (s.Pos('.') > 0 || s.Pos(',') > 0)
 			{
@@ -1996,12 +2016,12 @@ void __fastcall TGraphForm::GraphPopupMenuPopup(TObject *Sender)
 				if (!s.IsEmpty() && (s[s.Length()] == '.' || s[s.Length()] == ','))
 					s = s.SubString(1, s.Length() - 1).Trim();
 			}
-			Setmaxscale1->Caption = "Set max scale [" + s + "]";
+			Setmaxscale1->Caption = String(isCombinedRightScale(scale_type)?String("Set ")+combinedRightName(scale_type)+" max [":isCombinedGraph(scale_type)?String("Set S21 max ["):String("Set max scale [")) + s + "]";
 		}
 
 		if (enable_min_option)
 		{
-			s.printf(L"%0.5f", gs->min);
+			s.printf(L"%0.5f", scale_gs->min);
 			// remove trailing zero's and unneeded decimal points
 			if (s.Pos('.') > 0 || s.Pos(',') > 0)
 			{
@@ -2010,7 +2030,7 @@ void __fastcall TGraphForm::GraphPopupMenuPopup(TObject *Sender)
 				if (!s.IsEmpty() && (s[s.Length()] == '.' || s[s.Length()] == ','))
 					s = s.SubString(1, s.Length() - 1).Trim();
 			}
-			Setminscale1->Caption = "Set min scale [" + s + "]";
+			Setminscale1->Caption = String(isCombinedRightScale(scale_type)?String("Set ")+combinedRightName(scale_type)+" min [":isCombinedGraph(scale_type)?String("Set S21 min ["):String("Set min scale [")) + s + "]";
 		}
 
 		Setmaxscale1->Enabled  = enable_max_option;
@@ -2178,8 +2198,23 @@ void __fastcall TGraphForm::Setasstopfrequency1Click(TObject *Sender)
 }
 //---------------------------------------------------------------------------
 
+void __fastcall TGraphForm::Autoscalepeakhold1Click(TObject *Sender)
+{
+    settings.autoScalePeakHold = !settings.autoScalePeakHold;
+    GraphPaintBox->Invalidate();
+    if (Application->MainForm)
+        ::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
+}
+
 void __fastcall TGraphForm::Automaxscale1Click(TObject *Sender)
 {
+    if(isCombinedGraph(m_graph_type)) {
+        const int gt=graphs.combinedScaleType(0,m_graph_type,graphs.viewPopupX);
+        t_graph_setting *gs=&settings.m_graph_setting[gt];
+        gs->auto_max=!gs->auto_max; gs->auto_max_hold_count=0;
+        graphs.clearCombinedScaleZoom(0,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 /*	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
@@ -2195,6 +2230,13 @@ void __fastcall TGraphForm::Automaxscale1Click(TObject *Sender)
 
 void __fastcall TGraphForm::Autominscale1Click(TObject *Sender)
 {
+    if(isCombinedGraph(m_graph_type)) {
+        const int gt=graphs.combinedScaleType(0,m_graph_type,graphs.viewPopupX);
+        t_graph_setting *gs=&settings.m_graph_setting[gt];
+        gs->auto_min=!gs->auto_min; gs->auto_min_hold_count=0;
+        graphs.clearCombinedScaleZoom(0,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 /*	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
@@ -2210,6 +2252,18 @@ void __fastcall TGraphForm::Autominscale1Click(TObject *Sender)
 
 void __fastcall TGraphForm::Scaletominmaxvalues1Click(TObject *Sender)
 {
+    const int combinedGraph=0;
+    if(combinedGraph>=0 && combinedGraph<MAX_GRAPHS && isCombinedGraph(m_graph_type)) {
+        const int gt=graphs.combinedScaleType(combinedGraph,m_graph_type,graphs.viewPopupX);
+        const bool right=isCombinedRightScale(gt);
+        const bool valid=right?graphs.viewRightMeasuredValid[combinedGraph]:graphs.m_max[combinedGraph].index>=0;
+        if(!valid) return;
+        t_graph_setting *g=&settings.m_graph_setting[gt];
+        g->max=right?graphs.viewRightMeasuredHigh[combinedGraph]:graphs.m_max[combinedGraph].value; g->auto_max=false;
+        g->min=right?graphs.viewRightMeasuredLow[combinedGraph]:graphs.m_min[combinedGraph].value; g->auto_min=false;
+        settings.clipGraphMinMax(gt,g->max,g->min); graphs.clearCombinedScaleZoom(combinedGraph,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 /*	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
@@ -2246,6 +2300,17 @@ void __fastcall TGraphForm::Scaletominmaxvalues1Click(TObject *Sender)
 
 void __fastcall TGraphForm::Scaletomaxvalue1Click(TObject *Sender)
 {
+    const int combinedGraph=0;
+    if(combinedGraph>=0 && combinedGraph<MAX_GRAPHS && isCombinedGraph(m_graph_type)) {
+        const int gt=graphs.combinedScaleType(combinedGraph,m_graph_type,graphs.viewPopupX);
+        const bool right=isCombinedRightScale(gt);
+        const bool valid=right?graphs.viewRightMeasuredValid[combinedGraph]:graphs.m_max[combinedGraph].index>=0;
+        if(!valid) return;
+        t_graph_setting *g=&settings.m_graph_setting[gt];
+        g->max=right?graphs.viewRightMeasuredHigh[combinedGraph]:graphs.m_max[combinedGraph].value; g->auto_max=false;
+        settings.clipGraphMinMax(gt,g->max,g->min); graphs.clearCombinedScaleZoom(combinedGraph,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 /*	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
@@ -2273,6 +2338,17 @@ void __fastcall TGraphForm::Scaletomaxvalue1Click(TObject *Sender)
 
 void __fastcall TGraphForm::Scaletominvalue1Click(TObject *Sender)
 {
+    const int combinedGraph=0;
+    if(combinedGraph>=0 && combinedGraph<MAX_GRAPHS && isCombinedGraph(m_graph_type)) {
+        const int gt=graphs.combinedScaleType(combinedGraph,m_graph_type,graphs.viewPopupX);
+        const bool right=isCombinedRightScale(gt);
+        const bool valid=right?graphs.viewRightMeasuredValid[combinedGraph]:graphs.m_max[combinedGraph].index>=0;
+        if(!valid) return;
+        t_graph_setting *g=&settings.m_graph_setting[gt];
+        g->min=right?graphs.viewRightMeasuredLow[combinedGraph]:graphs.m_min[combinedGraph].value; g->auto_min=false;
+        settings.clipGraphMinMax(gt,g->max,g->min); graphs.clearCombinedScaleZoom(combinedGraph,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 /*	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
@@ -2300,6 +2376,16 @@ void __fastcall TGraphForm::Scaletominvalue1Click(TObject *Sender)
 
 void __fastcall TGraphForm::Setmaxscale1Click(TObject *Sender)
 {
+    if(isCombinedGraph(m_graph_type)) {
+        const int gt=graphs.combinedScaleType(0,m_graph_type,graphs.viewPopupX);
+        t_graph_setting *gs=&settings.m_graph_setting[gt];
+        String value; value.printf(L"%.5g",gs->max);
+        if(!InputQuery("Graph scale",isCombinedRightScale(gt)?String(combinedRightName(gt))+" max":String("S21 max (dB)"),value)) return;
+        double v; if(!common.strToValue(value,v)) return;
+        gs->max=v; gs->auto_max=false; settings.clipGraphMinMax(gt,gs->max,gs->min);
+        graphs.clearCombinedScaleZoom(0,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 /*	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
@@ -2425,6 +2511,16 @@ void __fastcall TGraphForm::Setmaxscale1Click(TObject *Sender)
 
 void __fastcall TGraphForm::Setminscale1Click(TObject *Sender)
 {
+    if(isCombinedGraph(m_graph_type)) {
+        const int gt=graphs.combinedScaleType(0,m_graph_type,graphs.viewPopupX);
+        t_graph_setting *gs=&settings.m_graph_setting[gt];
+        String value; value.printf(L"%.5g",gs->min);
+        if(!InputQuery("Graph scale",isCombinedRightScale(gt)?String(combinedRightName(gt))+" min":String("S21 min (dB)"),value)) return;
+        double v; if(!common.strToValue(value,v)) return;
+        gs->min=v; gs->auto_min=false; settings.clipGraphMinMax(gt,gs->max,gs->min);
+        graphs.clearCombinedScaleZoom(0,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 /*	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{

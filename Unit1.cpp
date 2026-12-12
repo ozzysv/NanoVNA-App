@@ -578,7 +578,7 @@ void __fastcall TForm1::FormCreate(TObject *Sender)
 		String windows_ver = common.windowsVer;
 		String local_name  = common.localName;
 
-		common.title = "NanoVNA-App fork ozzysv v1.2.8 (automatic filter markers)";
+		common.title = "NanoVNA-App fork ozzysv v1.2.12 (automatic filter markers)";
 		#ifdef _DEBUG
 			common.title += " (Debug)";
 		#endif
@@ -1791,6 +1791,9 @@ void __fastcall TForm1::createGraphTypeMenus()
 				case 39: graph_type = GRAPH_TYPE_TDR_LOG_LP_IMPULSE_S11; s = "TDR log low pass impulse S11";    break;
 				case 40: graph_type = GRAPH_TYPE_TDR_LOG_BP_S11;         s = "TDR log band pass S11";           break;
 				case 41: graph_type = GRAPH_TYPE_TDR_IMPEDANCE_S11;      s = "TDR |impedance S11|";             break;
+				case 42: graph_type = GRAPH_TYPE_LOGMAG_S21_VSWR_S11; s = "S21 LogMag + S11 VSWR"; break;
+                case 43: graph_type = GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11; s = "S21 LogMag + S11 Return Loss"; break;
+                case 44: graph_type = GRAPH_TYPE_LOGMAG_S21_PHASE_S21; s = "S21 LogMag + S21 Phase"; break;
 //				case 42: graph_type = GRAPH_TYPE_PHASE_VECTOR_S11;       s = "Phase vector S11";                break;
 //				case 43: graph_type = GRAPH_TYPE_PHASE_VECTOR_S21;       s = "Phase vector S21";                break;
 			}
@@ -1800,8 +1803,8 @@ void __fastcall TForm1::createGraphTypeMenus()
 
 			TMenuItem *menu_item;
 
-			const bool column_break = (i == ((3 + GRAPH_TYPE_SIZE) / 2)) ? true : false;
-			const bool line_break   = (graph_type == GRAPH_TYPE_SMITH_S11 || graph_type == GRAPH_TYPE_PHASE_VECTOR_S11 || graph_type == GRAPH_TYPE_TDR_LIN_LP_IMPULSE_S11) ? true : false;
+			const bool column_break = (i == 24) ? true : false;
+			const bool line_break   = (graph_type == GRAPH_TYPE_SMITH_S11 || graph_type == GRAPH_TYPE_PHASE_VECTOR_S11 || graph_type == GRAPH_TYPE_TDR_LIN_LP_IMPULSE_S11 || graph_type == GRAPH_TYPE_LOGMAG_S21_VSWR_S11) ? true : false;
 
 			// add it to the graph popup menu
 			if (column_break || line_break)
@@ -5897,6 +5900,9 @@ void __fastcall TForm1::saveImage(const bool to_clipboard)
 			{
 				case GRAPH_TYPE_LOGMAG_S11:              filename += "_LOGMAG_S11";             break;
 				case GRAPH_TYPE_LOGMAG_S21:              filename += "_LOGMAG_S21";             break;
+				case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11: filename += "_S21_LOGMAG_S11_RETLOSS"; break;
+                case GRAPH_TYPE_LOGMAG_S21_PHASE_S21: filename += "_S21_LOGMAG_S21_PHASE"; break;
+                case GRAPH_TYPE_LOGMAG_S21_VSWR_S11:     filename += "_S21_LOGMAG_S11_VSWR"; break;
 				case GRAPH_TYPE_LOGMAG_S11S21:           filename += "_LOGMAG_S11S21";          break;
 				case GRAPH_TYPE_LINMAG_S11:              filename += "_LINMAG_S11";             break;
 				case GRAPH_TYPE_LINMAG_S21:              filename += "_LINMAG_S21";             break;
@@ -6138,12 +6144,27 @@ void __fastcall TForm1::AutoFilterClick(TObject *Sender)
 void __fastcall TForm1::GraphPopupMenuPopup(TObject *Sender)
 {
 	afPopulate(afGetRoot(GraphPopupMenu, Showminmarker1), AutoFilterClick);
+	graphs.viewPopupX=graphs.m_mouse.x;
 	m_popup_menu_mouse_Hz     = graphs.m_mouse.Hz;
 	m_popup_menu_mouse_marker = graphs.m_mouse.marker_index;
 	m_popup_menu_mouse_graph  = graphs.m_mouse.graph;
 
 	if (m_popup_menu_mouse_graph < 0 && graphs.m_mouse.graph_v_scale >= 0)
 		 m_popup_menu_mouse_graph = graphs.m_mouse.graph_v_scale;
+
+    // Right-axis labels are outside the plot. Recover the graph even if no
+    // mouse-move event was delivered before the context menu opened.
+    for (int i=0; i<graphs.numberOfGraphs() && i<MAX_GRAPHS; ++i) {
+        if (!isCombinedGraph(settings.graphType[i])) continue;
+        if (graphs.m_graph_pos[i].gw>0 && graphs.m_graph_pos[i].gh>0 &&
+            graphs.viewPopupX>graphs.m_graph_pos[i].gx+graphs.m_graph_pos[i].gw &&
+            graphs.viewPopupX<graphs.m_graph_pos[i].x+graphs.m_graph_pos[i].w &&
+            graphs.m_mouse.y>=graphs.m_graph_pos[i].gy &&
+            graphs.m_mouse.y<=graphs.m_graph_pos[i].gy+graphs.m_graph_pos[i].gh) {
+            m_popup_menu_mouse_graph=i; break;
+        }
+    }
+
 
 	t_marker_freq marker_freq;
 	t_marker_time marker_time;
@@ -6247,7 +6268,9 @@ void __fastcall TForm1::GraphPopupMenuPopup(TObject *Sender)
 		Setascenterfrequency1->Enabled = false;
 	}
 
-	if (gs == NULL)
+	const int scale_type=graphs.combinedScaleType(graph,graph_type,graphs.viewPopupX);
+	const t_graph_setting *scale_gs=gs ? &settings.m_graph_setting[scale_type] : NULL;
+	if (scale_gs == NULL)
 	{
 		Automaxscale1->Enabled = false;
 		Autominscale1->Enabled = false;
@@ -6266,7 +6289,7 @@ void __fastcall TForm1::GraphPopupMenuPopup(TObject *Sender)
 		bool enable_max_option = true;
 		bool enable_min_option = true;
 
-		switch (graph_type)
+		switch (scale_type)
 		{
 			case GRAPH_TYPE_SMITH_S11:
 			case GRAPH_TYPE_SMITH_S21:
@@ -6282,6 +6305,7 @@ void __fastcall TForm1::GraphPopupMenuPopup(TObject *Sender)
 				enable_max_option = false;
 				enable_min_option = false;
 				break;
+			case GRAPH_TYPE_COMBINED_VSWR_SCALE:
 			case GRAPH_TYPE_VSWR_S11:
 				//enable_min_option = false;
 				break;
@@ -6290,8 +6314,8 @@ void __fastcall TForm1::GraphPopupMenuPopup(TObject *Sender)
 		Automaxscale1->Enabled = enable_max_option;
 		Autominscale1->Enabled = enable_min_option;
 
-		Automaxscale1->Checked = enable_max_option ? gs->auto_max : false;
-		Autominscale1->Checked = enable_min_option ? gs->auto_min : false;
+		Automaxscale1->Checked = enable_max_option ? scale_gs->auto_max : false;
+		Autominscale1->Checked = enable_min_option ? scale_gs->auto_min : false;
 
 		Autoscalepeakhold1->Checked = settings.autoScalePeakHold;
 
@@ -6303,7 +6327,7 @@ void __fastcall TForm1::GraphPopupMenuPopup(TObject *Sender)
 
 		if (enable_max_option)
 		{
-			s.printf(L"%0.5f", gs->max);
+			s.printf(L"%0.5f", scale_gs->max);
 			// remove trailing zero's and unneeded decimal points
 			if (s.Pos('.') > 0 || s.Pos(',') > 0)
 			{
@@ -6312,12 +6336,12 @@ void __fastcall TForm1::GraphPopupMenuPopup(TObject *Sender)
 				if (!s.IsEmpty() && (s[s.Length()] == '.' || s[s.Length()] == ','))
 					s = s.SubString(1, s.Length() - 1).Trim();
 			}
-			Setmaxscale1->Caption = "Set max scale [" + s + "]";
+			Setmaxscale1->Caption = String(isCombinedRightScale(scale_type)?String("Set ")+combinedRightName(scale_type)+" max [":isCombinedGraph(scale_type)?String("Set S21 max ["):String("Set max scale [")) + s + "]";
 		}
 
 		if (enable_min_option)
 		{
-			s.printf(L"%0.5f", gs->min);
+			s.printf(L"%0.5f", scale_gs->min);
 			// remove trailing zero's and unneeded decimal points
 			if (s.Pos('.') > 0 || s.Pos(',') > 0)
 			{
@@ -6326,7 +6350,7 @@ void __fastcall TForm1::GraphPopupMenuPopup(TObject *Sender)
 				if (!s.IsEmpty() && (s[s.Length()] == '.' || s[s.Length()] == ','))
 					s = s.SubString(1, s.Length() - 1).Trim();
 			}
-			Setminscale1->Caption = "Set min scale [" + s + "]";
+			Setminscale1->Caption = String(isCombinedRightScale(scale_type)?String("Set ")+combinedRightName(scale_type)+" min [":isCombinedGraph(scale_type)?String("Set S21 min ["):String("Set min scale [")) + s + "]";
 		}
 
 		Setmaxscale1->Enabled  = enable_max_option;
@@ -7498,6 +7522,7 @@ void __fastcall TForm1::clearMemory(const int mem)
 		return;
 
 	// clear the memory
+	settings.memoryS11Only[mem]=false;
 	data_unit.m_point_mem[mem].resize(0);
 	data_unit.m_point_filt[mem].resize(0);
 
@@ -7541,6 +7566,7 @@ void __fastcall TForm1::loadMemoryFile(const int mem)
 		return;
 
 	data_unit.m_point_mem[mem] = s_params;
+	settings.memoryS11Only[mem] = (ExtractFileExt(fn).LowerCase()==".s1p");
 
 	data_unit.m_point_filt[mem].resize(0);
 
@@ -7656,6 +7682,7 @@ void __fastcall TForm1::setMemory(const int mem)
 	// copy the live memory into the desired memory
 //	data_unit.m_point_mem[mem] = data_unit.m_point_mem[0];
 	data_unit.m_point_mem[mem] = data_unit.m_point_filt[0];
+	settings.memoryS11Only[mem]=settings.memoryS11Only[0];
 
 	data_unit.m_point_filt[mem].resize(0);
 
@@ -8649,8 +8676,9 @@ void __fastcall TForm1::GraphPaintBoxMouseDown(TObject *Sender,
 
 			if (graphs.isFrequencyGraph(graph_type))
             {
-                graphs.m_mouse.down_min=graphs.viewRenderedMin[graph];
-                graphs.m_mouse.down_max=graphs.viewRenderedMax[graph];
+                const bool right=isCombinedRightScale(graphs.combinedScaleType(graph,graph_type,X));
+                graphs.m_mouse.down_min=right?graphs.viewRightMin[graph]:graphs.viewRenderedMin[graph];
+                graphs.m_mouse.down_max=right?graphs.viewRightMax[graph]:graphs.viewRenderedMax[graph];
             }
             else if (graphs.isTDRGraph(graph_type))
 			{
@@ -8666,7 +8694,8 @@ void __fastcall TForm1::GraphPaintBoxMouseDown(TObject *Sender,
 						case GRAPH_TYPE_LINMAG_S11S21:
 						case GRAPH_TYPE_IMPEDANCE_S11:
 						case GRAPH_TYPE_QUALITY_FACTOR_S11:
-						case GRAPH_TYPE_VSWR_S11:
+						case GRAPH_TYPE_COMBINED_VSWR_SCALE:
+			case GRAPH_TYPE_VSWR_S11:
 						case GRAPH_TYPE_TDR_LIN_LP_IMPULSE_S11:
 						case GRAPH_TYPE_TDR_LIN_BP_S11:
 						case GRAPH_TYPE_TDR_IMPEDANCE_S11:
@@ -9016,10 +9045,13 @@ void __fastcall TForm1::GraphPaintBoxMouseMove(TObject *Sender,
 		{
 			if (graphs.m_mouse.graph_v_scale_drag < 0 && graphs.m_mouse.graph_h_scale_drag < 0 && graphs.m_mouse.down_marker < 0)
 			{
-				if (mx >= (gx - 50) && mx <= (gx - 5) && my >= gy && my <= (gy + gh))
+				if (gh > 0 && gw > 0 && my >= gy && my <= (gy + gh) &&
+                    ((mx >= (gx - 50) && mx <= (gx - 5)) ||
+                     (isCombinedGraph(gt) && mx > gx + gw &&
+                      mx < graphs.m_graph_pos[graph].x + graphs.m_graph_pos[graph].w)))
 				{	// graph v-scale
 					graphs.m_mouse.graph_v_scale   = graph;
-					graphs.m_mouse.graph_scale_pos = ((my - gy) * 3) / gh;	// 0 to 2 (top/mid/bot)
+					graphs.m_mouse.graph_scale_pos = (my == gy + gh) ? 2 : ((my - gy) * 3) / gh;	// 0 to 2 (top/mid/bot)
 					break;
 				}
 
@@ -9107,13 +9139,13 @@ void __fastcall TForm1::GraphPaintBoxMouseMove(TObject *Sender,
 							mem = data_unit.firstUsedMem(true, ++mem);
 							if (mem < 0)
 								break;
-							index = data_unit.indexFreq(m_Hz, mem);
+							index = graphs.cursorMemoryIndex(mem, m_Hz);
 						}
 
 						if (mem >= 0 && mem < MAX_MEMORIES && index >= 0 && index < (int)data_unit.m_point_filt[mem].size())
 						{
 							m_index = index;
-							m_Hz    = data_unit.m_point_filt[mem][m_index].Hz;	// snap to the sweep point frequency
+							m_mem   = mem; // keep the actual mouse frequency when not snapped
 						}
 					}
 				}
@@ -9340,7 +9372,7 @@ void __fastcall TForm1::GraphPaintBoxMouseMove(TObject *Sender,
                 const double dy=double(graphs.m_mouse.y-graphs.m_mouse.down_y)*(high-low)/graphs.m_graph_pos[graph].gh;
                 if(pos<=1) high+=dy;
                 if(pos>=1) low+=dy;
-                graphs.viewSetYRange(graph,graph_type,low,high);
+                graphs.viewSetYRange(graph,graphs.combinedScaleType(graph,graph_type,graphs.m_mouse.down_x),low,high);
             }
         }
         else if (graphs.isTDRGraph(graph_type))
@@ -9406,7 +9438,8 @@ void __fastcall TForm1::GraphPaintBoxMouseMove(TObject *Sender,
 					}
 					break;
 
-				case GRAPH_TYPE_VSWR_S11:
+				case GRAPH_TYPE_COMBINED_VSWR_SCALE:
+			case GRAPH_TYPE_VSWR_S11:
 					switch (pos)
 					{
 						case 0:	// dragging top section
@@ -10692,10 +10725,11 @@ void __fastcall TForm1::Automaxscale1Click(TObject *Sender)
 	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
-		const int graph_type = settings.graphType[graph];
+		const int graph_type = graphs.combinedScaleType(graph,settings.graphType[graph],graphs.viewPopupX);
 		t_graph_setting *gs = &settings.m_graph_setting[graph_type];
 		gs->auto_max = !gs->auto_max;
 		gs->auto_max_hold_count = 0;
+		graphs.clearCombinedScaleZoom(graph,graph_type);
 
 		if (Application->MainForm)
 			::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
@@ -10707,10 +10741,11 @@ void __fastcall TForm1::Autominscale1Click(TObject *Sender)
 	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
-		const int graph_type = settings.graphType[graph];
+		const int graph_type = graphs.combinedScaleType(graph,settings.graphType[graph],graphs.viewPopupX);
 		t_graph_setting *gs = &settings.m_graph_setting[graph_type];
 		gs->auto_min = !gs->auto_min;
 		gs->auto_min_hold_count = 0;
+		graphs.clearCombinedScaleZoom(graph,graph_type);
 
 		if (Application->MainForm)
 			::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
@@ -10722,7 +10757,7 @@ void __fastcall TForm1::Setmaxscale1Click(TObject *Sender)
 	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
-		const int graph_type = settings.graphType[graph];
+		const int graph_type = graphs.combinedScaleType(graph,settings.graphType[graph],graphs.viewPopupX);
 		t_graph_setting *gs = &settings.m_graph_setting[graph_type];
 
 		String s;
@@ -10741,13 +10776,18 @@ void __fastcall TForm1::Setmaxscale1Click(TObject *Sender)
 		switch (graph_type)
 		{
 			case GRAPH_TYPE_LOGMAG_S11:
+			case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11:
+            case GRAPH_TYPE_LOGMAG_S21_PHASE_S21:
+            case GRAPH_TYPE_LOGMAG_S21_VSWR_S11:
 			case GRAPH_TYPE_LOGMAG_S21:
 			case GRAPH_TYPE_LOGMAG_S11S21:
-			case GRAPH_TYPE_RETLOSS_S11:
+			case GRAPH_TYPE_COMBINED_RETLOSS_SCALE:
+            case GRAPH_TYPE_RETLOSS_S11:
 				units = "Max log magnitude (dB)";
 				break;
 			case GRAPH_TYPE_PHASE_S11:
-			case GRAPH_TYPE_PHASE_S21:
+			case GRAPH_TYPE_COMBINED_PHASE_SCALE:
+            case GRAPH_TYPE_PHASE_S21:
 			case GRAPH_TYPE_PHASE_S11S21:
 			case GRAPH_TYPE_PHASE_UNWRAP_S11:
 			case GRAPH_TYPE_PHASE_UNWRAP_S21:
@@ -10804,6 +10844,7 @@ void __fastcall TForm1::Setmaxscale1Click(TObject *Sender)
 			case GRAPH_TYPE_QUALITY_FACTOR_S11:
 				units = "Max quality factor";
 				break;
+			case GRAPH_TYPE_COMBINED_VSWR_SCALE:
 			case GRAPH_TYPE_VSWR_S11:
 				units = "Max VSWR";
 				break;
@@ -10838,6 +10879,7 @@ void __fastcall TForm1::Setmaxscale1Click(TObject *Sender)
 					gs->auto_max = false;	// disable auto max
 					gs->max = value;
 					settings.clipGraphMinMax(graph_type, gs->max, gs->min);
+					graphs.clearCombinedScaleZoom(graph,graph_type);
 
 					if (Application->MainForm)
 						::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
@@ -10852,7 +10894,7 @@ void __fastcall TForm1::Setminscale1Click(TObject *Sender)
 	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
-		const int graph_type = settings.graphType[graph];
+		const int graph_type = graphs.combinedScaleType(graph,settings.graphType[graph],graphs.viewPopupX);
 		t_graph_setting *gs = &settings.m_graph_setting[graph_type];
 
 		String s;
@@ -10871,13 +10913,18 @@ void __fastcall TForm1::Setminscale1Click(TObject *Sender)
 		switch (graph_type)
 		{
 			case GRAPH_TYPE_LOGMAG_S11:
+			case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11:
+            case GRAPH_TYPE_LOGMAG_S21_PHASE_S21:
+            case GRAPH_TYPE_LOGMAG_S21_VSWR_S11:
 			case GRAPH_TYPE_LOGMAG_S21:
 			case GRAPH_TYPE_LOGMAG_S11S21:
-			case GRAPH_TYPE_RETLOSS_S11:
+			case GRAPH_TYPE_COMBINED_RETLOSS_SCALE:
+            case GRAPH_TYPE_RETLOSS_S11:
 				units = "Min log magnitude (dB)";
 				break;
 			case GRAPH_TYPE_PHASE_S11:
-			case GRAPH_TYPE_PHASE_S21:
+			case GRAPH_TYPE_COMBINED_PHASE_SCALE:
+            case GRAPH_TYPE_PHASE_S21:
 			case GRAPH_TYPE_PHASE_S11S21:
 			case GRAPH_TYPE_PHASE_UNWRAP_S11:
 			case GRAPH_TYPE_PHASE_UNWRAP_S21:
@@ -10934,6 +10981,7 @@ void __fastcall TForm1::Setminscale1Click(TObject *Sender)
 			case GRAPH_TYPE_QUALITY_FACTOR_S11:
 				units = "Min quality factor";
 				break;
+			case GRAPH_TYPE_COMBINED_VSWR_SCALE:
 			case GRAPH_TYPE_VSWR_S11:
 				units = "Min VSWR";
 				break;
@@ -10968,6 +11016,7 @@ void __fastcall TForm1::Setminscale1Click(TObject *Sender)
 					gs->auto_min = false;	// disable auto min
 					gs->min = value;
 					settings.clipGraphMinMax(graph_type, gs->max, gs->min);
+					graphs.clearCombinedScaleZoom(graph,graph_type);
 
 					if (Application->MainForm)
 						::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
@@ -11401,6 +11450,17 @@ void __fastcall TForm1::MedianFilterTrackBarChange(TObject *Sender)
 
 void __fastcall TForm1::Scaletomaxvalue1Click(TObject *Sender)
 {
+    const int combinedGraph=m_popup_menu_mouse_graph;
+    if(combinedGraph>=0 && combinedGraph<MAX_GRAPHS && isCombinedGraph(settings.graphType[combinedGraph])) {
+        const int gt=graphs.combinedScaleType(combinedGraph,settings.graphType[combinedGraph],graphs.viewPopupX);
+        const bool right=isCombinedRightScale(gt);
+        const bool valid=right?graphs.viewRightMeasuredValid[combinedGraph]:graphs.m_max[combinedGraph].index>=0;
+        if(!valid) return;
+        t_graph_setting *g=&settings.m_graph_setting[gt];
+        g->max=right?graphs.viewRightMeasuredHigh[combinedGraph]:graphs.m_max[combinedGraph].value; g->auto_max=false;
+        settings.clipGraphMinMax(gt,g->max,g->min); graphs.clearCombinedScaleZoom(combinedGraph,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
@@ -11418,6 +11478,7 @@ void __fastcall TForm1::Scaletomaxvalue1Click(TObject *Sender)
 
 			// sanity check
 			settings.clipGraphMinMax(graph_type, gs->max, gs->min);
+			graphs.clearCombinedScaleZoom(graph,graph_type);
 
 			if (Application->MainForm)
 				::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
@@ -11427,6 +11488,17 @@ void __fastcall TForm1::Scaletomaxvalue1Click(TObject *Sender)
 
 void __fastcall TForm1::Scaletominvalue1Click(TObject *Sender)
 {
+    const int combinedGraph=m_popup_menu_mouse_graph;
+    if(combinedGraph>=0 && combinedGraph<MAX_GRAPHS && isCombinedGraph(settings.graphType[combinedGraph])) {
+        const int gt=graphs.combinedScaleType(combinedGraph,settings.graphType[combinedGraph],graphs.viewPopupX);
+        const bool right=isCombinedRightScale(gt);
+        const bool valid=right?graphs.viewRightMeasuredValid[combinedGraph]:graphs.m_max[combinedGraph].index>=0;
+        if(!valid) return;
+        t_graph_setting *g=&settings.m_graph_setting[gt];
+        g->min=right?graphs.viewRightMeasuredLow[combinedGraph]:graphs.m_min[combinedGraph].value; g->auto_min=false;
+        settings.clipGraphMinMax(gt,g->max,g->min); graphs.clearCombinedScaleZoom(combinedGraph,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
@@ -11444,6 +11516,7 @@ void __fastcall TForm1::Scaletominvalue1Click(TObject *Sender)
 
 			// sanity check
 			settings.clipGraphMinMax(graph_type, gs->max, gs->min);
+			graphs.clearCombinedScaleZoom(graph,graph_type);
 
 			if (Application->MainForm)
 				::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
@@ -11627,6 +11700,18 @@ void __fastcall TForm1::Cliptraces1Click(TObject *Sender)
 
 void __fastcall TForm1::Scaletominmaxvalues1Click(TObject *Sender)
 {
+    const int combinedGraph=m_popup_menu_mouse_graph;
+    if(combinedGraph>=0 && combinedGraph<MAX_GRAPHS && isCombinedGraph(settings.graphType[combinedGraph])) {
+        const int gt=graphs.combinedScaleType(combinedGraph,settings.graphType[combinedGraph],graphs.viewPopupX);
+        const bool right=isCombinedRightScale(gt);
+        const bool valid=right?graphs.viewRightMeasuredValid[combinedGraph]:graphs.m_max[combinedGraph].index>=0;
+        if(!valid) return;
+        t_graph_setting *g=&settings.m_graph_setting[gt];
+        g->max=right?graphs.viewRightMeasuredHigh[combinedGraph]:graphs.m_max[combinedGraph].value; g->auto_max=false;
+        g->min=right?graphs.viewRightMeasuredLow[combinedGraph]:graphs.m_min[combinedGraph].value; g->auto_min=false;
+        settings.clipGraphMinMax(gt,g->max,g->min); graphs.clearCombinedScaleZoom(combinedGraph,gt); GraphPaintBox->Invalidate(); return;
+    }
+
 	const int graph = m_popup_menu_mouse_graph;
 	if (graph >= 0)
 	{
@@ -11653,6 +11738,7 @@ void __fastcall TForm1::Scaletominmaxvalues1Click(TObject *Sender)
 
 			// sanity check
 			settings.clipGraphMinMax(graph_type, gs->max, gs->min);
+			graphs.clearCombinedScaleZoom(graph,graph_type);
 
 			if (Application->MainForm)
 				::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
@@ -12417,8 +12503,9 @@ void __fastcall TForm1::GLPanelMouseDown(TObject *Sender, TMouseButton Button,
 
 			if (graphs.isFrequencyGraph(graph_type))
             {
-                graphs.m_mouse.down_min=graphs.viewRenderedMin[graph];
-                graphs.m_mouse.down_max=graphs.viewRenderedMax[graph];
+                const bool right=isCombinedRightScale(graphs.combinedScaleType(graph,graph_type,X));
+                graphs.m_mouse.down_min=right?graphs.viewRightMin[graph]:graphs.viewRenderedMin[graph];
+                graphs.m_mouse.down_max=right?graphs.viewRightMax[graph]:graphs.viewRenderedMax[graph];
             }
             else if (graphs.isTDRGraph(graph_type))
 			{
@@ -12434,7 +12521,8 @@ void __fastcall TForm1::GLPanelMouseDown(TObject *Sender, TMouseButton Button,
 						case GRAPH_TYPE_LINMAG_S11S21:
 						case GRAPH_TYPE_IMPEDANCE_S11:
 						case GRAPH_TYPE_QUALITY_FACTOR_S11:
-						case GRAPH_TYPE_VSWR_S11:
+						case GRAPH_TYPE_COMBINED_VSWR_SCALE:
+			case GRAPH_TYPE_VSWR_S11:
 						case GRAPH_TYPE_TDR_LIN_LP_IMPULSE_S11:
 						case GRAPH_TYPE_TDR_LIN_BP_S11:
 						case GRAPH_TYPE_TDR_IMPEDANCE_S11:
@@ -12722,10 +12810,13 @@ void __fastcall TForm1::GLPanelMouseMove(TObject *Sender, TShiftState Shift,
 		{
 			if (graphs.m_mouse.graph_v_scale_drag < 0 && graphs.m_mouse.graph_h_scale_drag < 0 && graphs.m_mouse.down_marker < 0)
 			{
-				if (mx >= (gx - 50) && mx <= (gx - 5) && my >= gy && my <= (gy + gh))
+				if (gh > 0 && gw > 0 && my >= gy && my <= (gy + gh) &&
+                    ((mx >= (gx - 50) && mx <= (gx - 5)) ||
+                     (isCombinedGraph(gt) && mx > gx + gw &&
+                      mx < graphs.m_graph_pos[graph].x + graphs.m_graph_pos[graph].w)))
 				{	// graph v-scale
 					graphs.m_mouse.graph_v_scale   = graph;
-					graphs.m_mouse.graph_scale_pos = ((my - gy) * 3) / gh;	// 0 to 2 (top/mid/bot)
+					graphs.m_mouse.graph_scale_pos = (my == gy + gh) ? 2 : ((my - gy) * 3) / gh;	// 0 to 2 (top/mid/bot)
 					break;
 				}
 
@@ -12813,13 +12904,13 @@ void __fastcall TForm1::GLPanelMouseMove(TObject *Sender, TShiftState Shift,
 							mem = data_unit.firstUsedMem(true, ++mem);
 							if (mem < 0)
 								break;
-							index = data_unit.indexFreq(m_Hz, mem);
+							index = graphs.cursorMemoryIndex(mem, m_Hz);
 						}
 
 						if (mem >= 0 && mem < MAX_MEMORIES && index >= 0 && index < (int)data_unit.m_point_filt[mem].size())
 						{
 							m_index = index;
-							m_Hz    = data_unit.m_point_filt[mem][m_index].Hz;	// snap to the sweep point frequency
+							m_mem   = mem; // keep the actual mouse frequency when not snapped
 						}
 					}
 				}
@@ -13052,7 +13143,7 @@ void __fastcall TForm1::GLPanelMouseMove(TObject *Sender, TShiftState Shift,
                 const double dy=double(graphs.m_mouse.y-graphs.m_mouse.down_y)*(high-low)/graphs.m_graph_pos[graph].gh;
                 if(pos<=1) high+=dy;
                 if(pos>=1) low+=dy;
-                graphs.viewSetYRange(graph,graph_type,low,high);
+                graphs.viewSetYRange(graph,graphs.combinedScaleType(graph,graph_type,graphs.m_mouse.down_x),low,high);
             }
         }
         else if (graphs.isTDRGraph(graph_type))
@@ -13118,7 +13209,8 @@ void __fastcall TForm1::GLPanelMouseMove(TObject *Sender, TShiftState Shift,
 					}
 					break;
 
-				case GRAPH_TYPE_VSWR_S11:
+				case GRAPH_TYPE_COMBINED_VSWR_SCALE:
+			case GRAPH_TYPE_VSWR_S11:
 					switch (pos)
 					{
 						case 0:	// dragging top section

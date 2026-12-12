@@ -315,6 +315,10 @@ object GraphForm: TGraphForm
       Caption = 'Auto min scale'
       OnClick = Autominscale1Click
     end
+    object Autoscalepeakhold1: TMenuItem
+      Caption = 'Auto scale peak hold'
+      OnClick = Autoscalepeakhold1Click
+    end
     object Scaletominmaxvalues1: TMenuItem
       Caption = 'Scale to min/max values'
       OnClick = Scaletominmaxvalues1Click

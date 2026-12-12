@@ -105,6 +105,7 @@ CSettings::CSettings()
 {
 	autoFilterMode = 0; autoFilterMem = -1; autoFilterLevelMilli = 3000; autoFilterRelative = true;
 	autoFrequencyRange = true; fitFrqAllVisible = false;
+	for (int i=0;i<MAX_MEMORIES;++i) memoryS11Only[i]=false;
 	{
 //		char username[64];
 //		DWORD size = sizeof(username);
@@ -1110,6 +1111,13 @@ void __fastcall CSettings::load()
 			continue;
 		}
 
+		if (params[0] == "memory_s11_only")
+		{
+			int d=-1;
+			if (params.size()>=3 && TryStrToInt(params[1],d) && d>=0 && d<MAX_MEMORIES) memoryS11Only[d]=(params[2]=="1");
+			continue;
+		}
+
 		if (params[0] == "memory")
 		{
 			if (params.size() >= 3)
@@ -1207,7 +1215,7 @@ void __fastcall CSettings::load()
 				if (TryStrToInt(common.localiseDecimalPoint(params[1]), d) && d >= 0 && d < MAX_GRAPHS)
 				{
 					int t;
-					if (TryStrToInt(common.localiseDecimalPoint(params[2]), t) && t >= 0 && t < GRAPH_TYPE_SIZE)
+					if (TryStrToInt(common.localiseDecimalPoint(params[2]), t) && isSelectableGraph(t))
 						m_graph_type[d] = t;
 				}
 			}
@@ -1770,6 +1778,8 @@ void __fastcall CSettings::save()
 	{
 		s.printf(L"memory %u %s \"%s\"", i, String(m_memory[i].enabled ? "true" : "false").c_str(), m_memory[i].name.c_str());
 		buffer.push_back(s);
+		s.printf(L"memory_s11_only %u %d",i,(int)memoryS11Only[i]);
+		buffer.push_back(s);
 	}
 
 	buffer.push_back("");
@@ -1920,7 +1930,7 @@ void __fastcall CSettings::sortFreqBand()
 void __fastcall CSettings::setGraphType(const int index, const int type)
 {
 	if (index >= 0 && index < MAX_GRAPHS)
-		if (type >= 0 && type < GRAPH_TYPE_SIZE)
+		if (isSelectableGraph(type))
 			m_graph_type[index] = type;
 }
 
@@ -2232,7 +2242,12 @@ void __fastcall CSettings::clipGraphMinMax(const int graph_type, double &max_val
 
 	switch (graph_type)
 	{
+		case GRAPH_TYPE_COMBINED_RETLOSS_SCALE: min_val=MAX(-200.0,MIN(199.9999,min_val)); break;
+		case GRAPH_TYPE_COMBINED_PHASE_SCALE: min_val=MAX(-180.0,MIN(179.9999,min_val)); break;
 		case GRAPH_TYPE_LOGMAG_S11:
+		case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11:
+		case GRAPH_TYPE_LOGMAG_S21_PHASE_S21:
+		case GRAPH_TYPE_LOGMAG_S21_VSWR_S11:
 		case GRAPH_TYPE_LOGMAG_S21:
 		case GRAPH_TYPE_LOGMAG_S11S21:
 		case GRAPH_TYPE_CAL_LOGMAG:
@@ -2261,6 +2276,7 @@ void __fastcall CSettings::clipGraphMinMax(const int graph_type, double &max_val
 			else
 			if (min_val < PHASE_DEG_MIN) min_val = PHASE_DEG_MIN;
 			break;
+		case GRAPH_TYPE_COMBINED_VSWR_SCALE:
 		case GRAPH_TYPE_VSWR_S11:
 			if (min_val > (VSWR_MAX - 1)) min_val = VSWR_MAX - 1;
 			else
@@ -2335,7 +2351,12 @@ void __fastcall CSettings::clipGraphMinMax(const int graph_type, double &max_val
 
 	switch (graph_type)
 	{
+		case GRAPH_TYPE_COMBINED_RETLOSS_SCALE: max_val=MAX(-199.9999,MIN(200.0,max_val)); break;
+		case GRAPH_TYPE_COMBINED_PHASE_SCALE: max_val=MAX(-179.9999,MIN(180.0,max_val)); break;
 		case GRAPH_TYPE_LOGMAG_S11:
+		case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11:
+		case GRAPH_TYPE_LOGMAG_S21_PHASE_S21:
+		case GRAPH_TYPE_LOGMAG_S21_VSWR_S11:
 		case GRAPH_TYPE_LOGMAG_S21:
 		case GRAPH_TYPE_LOGMAG_S11S21:
 		case GRAPH_TYPE_CAL_LOGMAG:
@@ -2364,6 +2385,7 @@ void __fastcall CSettings::clipGraphMinMax(const int graph_type, double &max_val
 			else
 			if (max_val < PHASE_DEG_MIN) max_val = PHASE_DEG_MIN;
 			break;
+		case GRAPH_TYPE_COMBINED_VSWR_SCALE:
 		case GRAPH_TYPE_VSWR_S11:
 			if (max_val > VSWR_MAX) max_val = VSWR_MAX;
 			else
@@ -2439,7 +2461,12 @@ void __fastcall CSettings::clipGraphMinMax(const int graph_type, double &max_val
 
 	switch (graph_type)
 	{
+		case GRAPH_TYPE_COMBINED_RETLOSS_SCALE:
+		case GRAPH_TYPE_COMBINED_PHASE_SCALE: if(max_val<min_val+1e-4) max_val=min_val+1e-4; break;
 		case GRAPH_TYPE_LOGMAG_S11:
+		case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11:
+		case GRAPH_TYPE_LOGMAG_S21_PHASE_S21:
+		case GRAPH_TYPE_LOGMAG_S21_VSWR_S11:
 		case GRAPH_TYPE_LOGMAG_S21:
 		case GRAPH_TYPE_LOGMAG_S11S21:
 		case GRAPH_TYPE_CAL_LOGMAG:
@@ -2465,6 +2492,7 @@ void __fastcall CSettings::clipGraphMinMax(const int graph_type, double &max_val
 			if (max_val < (min_val + 1e-4))
 				 max_val =  min_val + 1e-4;
 			break;
+		case GRAPH_TYPE_COMBINED_VSWR_SCALE:
 		case GRAPH_TYPE_VSWR_S11:
 			if (max_val < (min_val + 0.05))
 				 max_val =  min_val + 0.05;
@@ -2551,6 +2579,10 @@ void __fastcall CSettings::setDefaultGraphScales()
 
 		switch (i)
 		{
+			case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11:
+		case GRAPH_TYPE_LOGMAG_S21_PHASE_S21:
+		case GRAPH_TYPE_LOGMAG_S21_VSWR_S11:
+				gs->max=0.0; gs->min=-60.0; gs->auto_min=false; gs->auto_max=false; break;
 			case GRAPH_TYPE_LOGMAG_S11:
 			case GRAPH_TYPE_LOGMAG_S21:
 			case GRAPH_TYPE_LOGMAG_S11S21:
@@ -2580,6 +2612,10 @@ void __fastcall CSettings::setDefaultGraphScales()
 				gs->max      =  210.0;
 				gs->min      = -210.0;
 				break;
+			case GRAPH_TYPE_COMBINED_RETLOSS_SCALE: gs->max=60.0; gs->min=0.0; gs->auto_min=false; gs->auto_max=false; break;
+			case GRAPH_TYPE_COMBINED_PHASE_SCALE: gs->max=180.0; gs->min=-180.0; gs->auto_min=false; gs->auto_max=false; break;
+			case GRAPH_TYPE_COMBINED_VSWR_SCALE:
+				gs->max=10.0; gs->min=1.0; gs->auto_min=false; gs->auto_max=false; break;
 			case GRAPH_TYPE_VSWR_S11:
 				gs->max   = 50.0;
 				gs->min   = VSWR_MIN;
