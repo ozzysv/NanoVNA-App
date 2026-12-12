@@ -2,6 +2,63 @@
 
 All notable changes to the ozzysv fork of NanoVNA-App are documented here. Version numbers refer to this fork, not upstream NanoVNA-App. Earlier internal AutoFilter builds are summarized under 1.2.0.
 
+## [1.2.12]
+
+### Changed
+- Render the automatic filter analysis result panel with a 70% transparent background (30% opacity), using the configured graph background color.
+- Keep result text fully opaque and preserve the existing panel position, dimensions and analysis logic for BPF, LPF, HPF and BSF.
+- Resolve the Windows GDI alpha-blending function dynamically; no additional linked DLL dependency is introduced. If blending is unavailable, the text is drawn without erasing the underlying graph.
+
+### Unchanged
+- S1P header labels, cursor behavior, graph colors, scaling and calibration.
+
+### Verification
+- Windows build and visual verification of the translucent panel remain pending.
+
+## [1.2.11]
+
+### Added
+- S21 LogMag + S11 Return Loss and S21 LogMag + S21 Phase dual-axis graphs.
+- Independent secondary-axis limits, scaling and cursor readouts for both new graph types.
+
+### Changed
+- Group the three dual-axis graph types separately from TDR in the Graph Type menu.
+- Use Setup Line 2 for S21 magnitude, Line 1 for Return Loss and Line 3 for phase.
+- Split wrapped phase at ±180° discontinuities and avoid linear smoothing of the wrapped phase curve.
+- Preserve existing graph IDs and S21-only automatic filter analysis.
+
+### Verification
+- Manual Windows offline tests confirmed the three combined graph types, scaling, BPF results, multiple-memory comparison, missing-data cursor readouts and S1P/S2P import behavior.
+- Live instrument testing and persistence after restart remain unverified.
+
+## [1.2.10]
+
+### Fixed
+- Prevent overlapping cursor readouts by arranging enabled memories in separate columns, using measured text widths and wrapping when necessary.
+- Resolve cursor samples independently for each memory, including unequal frequency spans and sample counts.
+- Show an em dash for missing, out-of-range or non-finite data; do not extrapolate.
+- Preserve the actual cursor frequency when Snap to Nearest Point is disabled.
+- Add bounds checks for frequency cursor and Smith/Polar sample lookup.
+
+### Added
+- Standalone C++98 cursor lookup tests in `tests/CursorLookup_test.cpp`.
+
+## [1.2.9]
+
+### Added
+- S21 LogMag + S11 VSWR combined graph in the main and separate graph windows, with independent Y scales and shared frequency axis.
+- Independent automatic and manual scale limits, secondary-axis zoom and peak-hold extrema.
+- Combined cursor readouts and S21-only automatic filter markers.
+- Track missing S21 data for newly imported S1P files so that transmission curves are not drawn.
+
+### Changed
+- Use solid curves and existing Setup Line 2 (S21) and Line 1 (VSWR) colors, including matching cursor text colors.
+- Preserve existing graph IDs for configuration compatibility.
+
+### Fixed
+- Recognize the right VSWR scale for context-menu actions, wheel zoom and dragging; enforce a minimum VSWR of 1.
+- Complete peak-hold handling for the secondary axis.
+
 ## [1.2.8]
 
 ### Added
