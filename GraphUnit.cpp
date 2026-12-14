@@ -221,7 +221,7 @@ void __fastcall TGraphForm::createGraphTypeMenus()
 				case 17: graph_type = GRAPH_TYPE_REAL_IMAG_S21;          s = "S-Parameters S21";          break;
 				case 18: graph_type = GRAPH_TYPE_VSWR_S11;               s = "VSWR S11";                  break;
 				case 19: graph_type = GRAPH_TYPE_RETLOSS_S11;            s = "Return Loss S11";            break;
-				case 20: graph_type = GRAPH_TYPE_IMPEDANCE_S11;          s = "|Impedance S11|";             break;
+				case 20: graph_type = GRAPH_TYPE_IMPEDANCE_S11;          s = "|Impedance S11| (S11 |Zs|)";             break;
 				case 21: graph_type = GRAPH_TYPE_SERIES_RJX_S11;         s = "Series R+jX S11";           break;
 				case 22: graph_type = GRAPH_TYPE_GJB_S11;                s = "Admittance G+jB S11";        break;
 				case 23: graph_type = GRAPH_TYPE_PARALLEL_RJX_S11;       s = "Parallel R||jX S11";         break;

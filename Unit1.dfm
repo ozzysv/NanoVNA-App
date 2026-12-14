@@ -7,7 +7,7 @@ object Form1: TForm1
   VertScrollBar.Visible = False
   AlphaBlendValue = 128
   Caption = 'Form1'
-  ClientHeight = 661
+  ClientHeight = 716
   ClientWidth = 884
   Color = clBtnFace
   Constraints.MinHeight = 700
@@ -30,7 +30,7 @@ object Form1: TForm1
   OnShow = FormShow
   DesignSize = (
     884
-    661)
+    716)
   TextHeight = 15
   object Label12: TLabel
     Left = 9
@@ -48,7 +48,7 @@ object Form1: TForm1
   end
   object MemorySpeedButton1: TSpeedButton
     Left = 64
-    Top = 449
+    Top = 485
     Width = 36
     Height = 25
     Cursor = crHandPoint
@@ -71,7 +71,7 @@ object Form1: TForm1
   end
   object MemorySpeedButton2: TSpeedButton
     Left = 104
-    Top = 449
+    Top = 485
     Width = 36
     Height = 25
     Cursor = crHandPoint
@@ -95,7 +95,7 @@ object Form1: TForm1
   end
   object MemorySpeedButton3: TSpeedButton
     Left = 144
-    Top = 449
+    Top = 485
     Width = 36
     Height = 25
     Cursor = crHandPoint
@@ -391,7 +391,7 @@ object Form1: TForm1
   end
   object MemorySpeedButton0: TSpeedButton
     Left = 5
-    Top = 449
+    Top = 485
     Width = 55
     Height = 25
     Cursor = crHandPoint
@@ -541,7 +541,7 @@ object Form1: TForm1
   end
   object MemorySpeedButton4: TSpeedButton
     Left = 184
-    Top = 449
+    Top = 485
     Width = 36
     Height = 25
     Cursor = crHandPoint
@@ -564,7 +564,7 @@ object Form1: TForm1
   end
   object EnableNormaliseSpeedButton: TSpeedButton
     Left = 114
-    Top = 421
+    Top = 454
     Width = 106
     Height = 25
     Cursor = crHandPoint
@@ -627,6 +627,21 @@ object Form1: TForm1
     ParentShowHint = False
     ShowHint = True
     OnClick = CWModeSpeedButtonClick
+  end
+  object PortZLabel: TLabel
+    Left = 43
+    Top = 428
+    Width = 95
+    Height = 15
+    Alignment = taRightJustify
+    AutoSize = False
+    Caption = 'Port-Z (Ohm)'
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clNavy
+    Font.Height = -11
+    Font.Name = 'Lucida Sans Unicode'
+    Font.Style = [fsBold]
+    ParentFont = False
   end
   object TimeAverageLevelTrackBar: TTrackBar
     Left = 136
@@ -699,6 +714,7 @@ object Form1: TForm1
     TabOrder = 11
     Visible = False
     OnClick = CloseBitBtnClick
+    ExplicitLeft = 838
   end
   object SerialPortBaudrateComboBox: TComboBox
     Left = 220
@@ -735,10 +751,12 @@ object Form1: TForm1
     OnDropDown = DeviceComboBoxDropDown
   end
   object StatusBar1: TStatusBar
-    Left = 0
-    Top = 642
-    Width = 884
+    Left = 228
+    Top = 697
+    Width = 653
     Height = 19
+    Align = alNone
+    Anchors = [akLeft, akRight, akBottom]
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clBtnText
     Font.Height = -11
@@ -747,41 +765,35 @@ object Form1: TForm1
     Panels = <
       item
         Alignment = taCenter
-        Width = 180
+        Width = 120
       end
       item
         Alignment = taCenter
-        Width = 150
+        Width = 80
       end
       item
         Alignment = taCenter
-        Width = 130
+        Width = 100
       end
       item
         Alignment = taCenter
-        Width = 130
+        Width = 90
       end
       item
         Alignment = taCenter
-        Width = 130
+        Width = 120
       end
       item
         Alignment = taCenter
-        Width = 160
-      end
-      item
-        Alignment = taCenter
-        Width = 220
-      end
-      item
-        Alignment = taCenter
-        Width = 50
+        Width = 143
       end>
     ParentShowHint = False
     ShowHint = False
     UseSystemFont = False
     StyleElements = [seClient, seBorder]
     OnMouseDown = StatusBarMouseDown
+    ExplicitTop = 634
+    ExplicitWidth = 651
   end
   object VelocityFactorComboBox: TComboBox
     Left = 684
@@ -799,6 +811,7 @@ object Form1: TForm1
     ShowHint = True
     TabOrder = 14
     OnChange = VelocityFactorComboBoxChange
+    ExplicitWidth = 129
   end
   object VelocityFactorEdit: TEdit
     Left = 821
@@ -813,6 +826,7 @@ object Form1: TForm1
     Text = '0.66'
     TextHint = 'Enter velocity factor'
     OnChange = VelocityFactorEditChange
+    ExplicitLeft = 819
   end
   object TDRWindowTrackBar: TTrackBar
     Left = 136
@@ -900,7 +914,7 @@ object Form1: TForm1
     Left = 228
     Top = 57
     Width = 653
-    Height = 563
+    Height = 618
     Anchors = [akLeft, akTop, akRight, akBottom]
     BevelOuter = bvNone
     DoubleBuffered = True
@@ -908,12 +922,14 @@ object Form1: TForm1
     ParentColor = True
     ParentDoubleBuffered = False
     ShowCaption = False
-    TabOrder = 39
+    TabOrder = 40
+    ExplicitWidth = 651
+    ExplicitHeight = 555
     object GraphPaintBox: TPaintBox
       Left = 0
       Top = 0
       Width = 358
-      Height = 536
+      Height = 591
       Cursor = crArrow
       Hint = 'No hint'
       Align = alClient
@@ -946,7 +962,7 @@ object Form1: TForm1
       Left = 358
       Top = 0
       Width = 295
-      Height = 536
+      Height = 591
       Align = alRight
       BevelOuter = bvLowered
       Caption = 'InfoPanel'
@@ -959,6 +975,8 @@ object Form1: TForm1
       ParentFont = False
       TabOrder = 0
       VerticalAlignment = taAlignTop
+      ExplicitLeft = 356
+      ExplicitHeight = 528
       object Label14: TLabel
         Left = 70
         Top = 25
@@ -1742,7 +1760,7 @@ object Form1: TForm1
     end
     object Panel2: TPanel
       Left = 0
-      Top = 536
+      Top = 591
       Width = 653
       Height = 27
       Margins.Left = 0
@@ -1753,6 +1771,8 @@ object Form1: TForm1
       ParentColor = True
       ShowCaption = False
       TabOrder = 1
+      ExplicitTop = 528
+      ExplicitWidth = 651
       object HistoryTrackBar: TTrackBar
         Left = 46
         Top = 0
@@ -1775,6 +1795,7 @@ object Form1: TForm1
         TickStyle = tsNone
         StyleElements = [seFont, seBorder]
         OnChange = HistoryTrackBarChange
+        ExplicitWidth = 605
       end
       object BitBtn1: TBitBtn
         Left = 0
@@ -1808,7 +1829,7 @@ object Form1: TForm1
       Left = 0
       Top = 0
       Width = 358
-      Height = 536
+      Height = 591
       Align = alClient
       BevelOuter = bvLowered
       Caption = 'GLPanel'
@@ -1835,6 +1856,8 @@ object Form1: TForm1
       OnMouseMove = GLPanelMouseMove
       OnMouseUp = GLPanelMouseUp
       OnResize = GLPanelResize
+      ExplicitWidth = 356
+      ExplicitHeight = 528
     end
   end
   object FreqBandEnableToggleSwitch: TToggleSwitch
@@ -1870,6 +1893,7 @@ object Form1: TForm1
     TabOrder = 16
     TextHint = 'Graph title'
     OnChange = SweepNameEditChange
+    ExplicitWidth = 115
   end
   object NumberOfPointsComboBox: TComboBox
     Left = 144
@@ -1947,9 +1971,9 @@ object Form1: TForm1
   end
   object MarkersGroupBox: TGroupBox
     Left = 7
-    Top = 537
+    Top = 572
     Width = 213
-    Height = 84
+    Height = 138
     Anchors = [akLeft, akTop, akBottom]
     Caption = ' Frequency markers '
     Color = clBtnFace
@@ -1958,15 +1982,15 @@ object Form1: TForm1
     ParentCtl3D = False
     ParentShowHint = False
     ShowHint = False
-    TabOrder = 38
+    TabOrder = 39
     DesignSize = (
       213
-      84)
+      138)
     object MarkerListView: TListView
       Left = 8
       Top = 36
       Width = 198
-      Height = 39
+      Height = 93
       Cursor = crHandPoint
       Anchors = [akLeft, akTop, akRight, akBottom]
       Columns = <
@@ -2005,12 +2029,13 @@ object Form1: TForm1
       OnChange = MarkerListViewChange
       OnData = MarkerListViewData
       OnKeyDown = MarkerListViewKeyDown
+      ExplicitHeight = 52
     end
     object MarkerListBox: TListBox
       Left = 8
       Top = 42
       Width = 198
-      Height = 34
+      Height = 88
       Cursor = crHandPoint
       Anchors = [akLeft, akTop, akRight, akBottom]
       Font.Charset = DEFAULT_CHARSET
@@ -2026,6 +2051,7 @@ object Form1: TForm1
       OnDblClick = MarkerListBoxDblClick
       OnKeyDown = MarkerListBoxKeyDown
       OnMouseDown = MarkerListBoxMouseDown
+      ExplicitHeight = 39
     end
     object ShowMarkersOnGraphToggleSwitch: TToggleSwitch
       Left = 8
@@ -2120,6 +2146,32 @@ object Form1: TForm1
     TickMarks = tmBoth
     TickStyle = tsNone
     OnChange = OutputPowerTrackBarChange
+  end
+  object PortZComboBox: TComboBox
+    Left = 144
+    Top = 425
+    Width = 76
+    Height = 23
+    Hint = 
+      'S11 display reference impedance (1-10000 ohms); measurements and' +
+      ' files stay at 50 ohms. Press Enter to apply custom values.'
+    ParentShowHint = False
+    ShowHint = True
+    TabOrder = 33
+    Text = '50'
+    OnExit = PortZComboBoxCommit
+    OnKeyDown = PortZComboBoxKeyDown
+    OnSelect = PortZComboBoxCommit
+    Items.Strings = (
+      '25'
+      '50'
+      '75'
+      '100'
+      '150'
+      '200'
+      '300'
+      '450'
+      '600')
   end
   object SetScanRangeToVNAScanRangeBitBtn: TBitBtn
     Left = 8
@@ -2556,10 +2608,11 @@ object Form1: TForm1
     ThumbColor = clNavy
     ThumbWidth = 20
     OnClick = InfoPanelToggleSwitchClick
+    ExplicitLeft = 834
   end
   object SetNormaliseButton: TButton
     Left = 5
-    Top = 421
+    Top = 454
     Width = 106
     Height = 25
     Cursor = crHandPoint
@@ -2572,7 +2625,7 @@ object Form1: TForm1
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 33
+    TabOrder = 34
     OnClick = SetNormaliseButtonClick
   end
   object EDelayEdit: TEdit
@@ -2638,7 +2691,7 @@ object Form1: TForm1
     ParentShowHint = False
     PageSize = 1
     ShowHint = True
-    TabOrder = 41
+    TabOrder = 42
     ThumbLength = 19
     TickMarks = tmBoth
     TickStyle = tsNone
@@ -2655,7 +2708,7 @@ object Form1: TForm1
     ParentShowHint = False
     PageSize = 1
     ShowHint = True
-    TabOrder = 42
+    TabOrder = 43
     ThumbLength = 19
     TickMarks = tmBoth
     TickStyle = tsNone
@@ -2664,7 +2717,7 @@ object Form1: TForm1
   end
   object SaveGraphImageBitBtn: TBitBtn
     Left = 78
-    Top = 477
+    Top = 515
     Width = 69
     Height = 25
     Cursor = crHandPoint
@@ -2687,12 +2740,12 @@ object Form1: TForm1
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 34
+    TabOrder = 35
     OnClick = SaveGraphImageBitBtnClick
   end
   object SaveS1PFileBitBtn: TBitBtn
     Left = 5
-    Top = 505
+    Top = 544
     Width = 69
     Height = 25
     Cursor = crHandPoint
@@ -2715,12 +2768,12 @@ object Form1: TForm1
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 36
+    TabOrder = 37
     OnClick = SaveS1PFileBitBtnClick
   end
   object Save2PFileBitBtn: TBitBtn
     Left = 78
-    Top = 505
+    Top = 544
     Width = 69
     Height = 25
     Cursor = crHandPoint
@@ -2743,12 +2796,12 @@ object Form1: TForm1
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 37
+    TabOrder = 38
     OnClick = Save2PFileBitBtnClick
   end
   object SaveCSVFileBitBtn: TBitBtn
     Left = 151
-    Top = 505
+    Top = 544
     Width = 69
     Height = 25
     Cursor = crHandPoint
@@ -2771,12 +2824,12 @@ object Form1: TForm1
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 35
+    TabOrder = 36
     OnClick = SaveCSVFileBitBtnClick
   end
   object CopyGraphImageBitBtn: TBitBtn
     Left = 151
-    Top = 477
+    Top = 515
     Width = 69
     Height = 25
     Cursor = crHandPoint
@@ -2833,7 +2886,7 @@ object Form1: TForm1
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 43
+    TabOrder = 44
     OnClick = CopyGraphImageBitBtnClick
   end
   object StopScanBitBtn: TBitBtn
@@ -2860,12 +2913,12 @@ object Form1: TForm1
     ParentFont = False
     ParentShowHint = False
     ShowHint = False
-    TabOrder = 44
+    TabOrder = 45
     OnClick = StopScanBitBtnClick
   end
   object SpareBitBtn: TBitBtn
     Left = 5
-    Top = 477
+    Top = 515
     Width = 69
     Height = 25
     Cursor = crHandPoint
@@ -2888,14 +2941,16 @@ object Form1: TForm1
     ParentFont = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 45
+    TabOrder = 46
     OnClick = SpareBitBtnClick
   end
   object StatusBar2: TStatusBar
-    Left = 0
-    Top = 623
-    Width = 884
+    Left = 228
+    Top = 678
+    Width = 653
     Height = 19
+    Align = alNone
+    Anchors = [akLeft, akRight, akBottom]
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clBtnText
     Font.Height = -11
@@ -2904,32 +2959,23 @@ object Form1: TForm1
     Panels = <
       item
         Alignment = taCenter
-        Bevel = pbRaised
-        Width = 180
+        Width = 115
       end
       item
         Alignment = taCenter
-        Width = 150
+        Width = 95
       end
       item
         Alignment = taCenter
-        Width = 130
+        Width = 140
       end
       item
         Alignment = taCenter
-        Width = 130
+        Width = 110
       end
       item
         Alignment = taCenter
-        Width = 130
-      end
-      item
-        Alignment = taCenter
-        Width = 220
-      end
-      item
-        Alignment = taCenter
-        Width = 50
+        Width = 193
       end>
     ParentShowHint = False
     ShowHint = False
@@ -2937,6 +2983,8 @@ object Form1: TForm1
     UseSystemFont = False
     StyleElements = [seClient, seBorder]
     OnMouseDown = StatusBarMouseDown
+    ExplicitTop = 615
+    ExplicitWidth = 651
   end
   object CalibrationSelectComboBox: TComboBox
     Left = 363
@@ -2955,7 +3003,7 @@ object Form1: TForm1
     ParentCtl3D = False
     ParentShowHint = False
     ShowHint = True
-    TabOrder = 47
+    TabOrder = 48
     OnChange = CalibrationSelectComboBoxChange
   end
   object GraphPopupMenu: TPopupMenu

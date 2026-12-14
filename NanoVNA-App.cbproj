@@ -1,4 +1,4 @@
-<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
     <PropertyGroup>
         <ProjectGuid>{0F65EE07-D5E9-4AA3-9F9F-7295FE4D8924}</ProjectGuid>
         <ProjectVersion>20.3</ProjectVersion>
@@ -100,17 +100,17 @@
         <RunBCCOutOfProcess>true</RunBCCOutOfProcess>
         <VerInfo_MajorVer>1</VerInfo_MajorVer>
         <VerInfo_MinorVer>2</VerInfo_MinorVer>
-        <VerInfo_Release>12</VerInfo_Release>
+        <VerInfo_Release>14</VerInfo_Release>
         <VerInfo_Build>0</VerInfo_Build>
         <VerInfo_Locale>2057</VerInfo_Locale>
-        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.12 (automatic filter markers);FileVersion=1.2.12.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.12.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
+        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.14 (automatic filter markers);FileVersion=1.2.14.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.14.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win32)'!=''">
         <PackageImports>appanalytics;bcbsmp;bindcomp;bindcompfmx;bindcompvcl;bindengine;dbrtl;dsnap;fmx;IndyCore;IndyProtocols;IndySystem;rtl;svn;tethering;vcl;vclactnband;vcldb;vcldsnap;vclimg;VclSmp;vcltouch;vclwinx;vclx;xmlrtl;$(PackageImports)</PackageImports>
         <IncludePath>$(BDSINCLUDE)\windows\vcl;$(IncludePath)</IncludePath>
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;Bde;$(DCC_Namespace)</DCC_Namespace>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
-        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.12 (automatic filter markers);FileVersion=1.2.12.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.12.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
+        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.14 (automatic filter markers);FileVersion=1.2.14.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.14.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
         <VerInfo_Locale>1033</VerInfo_Locale>
         <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
     </PropertyGroup>
@@ -118,7 +118,7 @@
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
         <BT_BuildType>Debug</BT_BuildType>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
-        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.12 (automatic filter markers);FileVersion=1.2.12.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.12.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
+        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.14 (automatic filter markers);FileVersion=1.2.14.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.14.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
         <VerInfo_Locale>1033</VerInfo_Locale>
         <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
     </PropertyGroup>
@@ -126,7 +126,7 @@
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
         <BT_BuildType>Debug</BT_BuildType>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
-        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.12 (automatic filter markers);FileVersion=1.2.12.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.12.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
+        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.14 (automatic filter markers);FileVersion=1.2.14.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.14.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
         <VerInfo_Locale>1033</VerInfo_Locale>
         <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
         <BCC_EnableBatchCompilation>true</BCC_EnableBatchCompilation>
@@ -162,7 +162,7 @@
         <Icon_MainIcon>NanoVNA-App_Icon.ico</Icon_MainIcon>
         <BCC_wdef>true</BCC_wdef>
         <VerInfo_Locale>1033</VerInfo_Locale>
-        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.12 (automatic filter markers);FileVersion=1.2.12.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.12.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
+        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.14 (automatic filter markers);FileVersion=1.2.14.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.14.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
         <BCC_wprc>true</BCC_wprc>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <ILINK_HeapReserveSize>0x08000000</ILINK_HeapReserveSize>
@@ -181,7 +181,7 @@
     <PropertyGroup Condition="'$(Cfg_2)'!=''">
         <Defines>NDEBUG;$(Defines)</Defines>
         <TASM_Debugging>None</TASM_Debugging>
-        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.12 (automatic filter markers);FileVersion=1.2.12.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.12.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
+        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.14 (automatic filter markers);FileVersion=1.2.14.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.14.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv</VerInfo_Keys>
         <DynamicRTL>false</DynamicRTL>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2_Win32)'!=''">
@@ -192,7 +192,7 @@
         <DCC_DebugInformation>0</DCC_DebugInformation>
         <TASM_FloatingPoint>Real</TASM_FloatingPoint>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
-        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.12 (automatic filter markers);FileVersion=1.2.12.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.12.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv;PrivateBuild=</VerInfo_Keys>
+        <VerInfo_Keys>CompanyName=;FileDescription=NanoVNA-App fork ozzysv v1.2.14 (automatic filter markers);FileVersion=1.2.14.0;InternalName=;LegalCopyright=OneOfEleven et al;LegalTrademarks=;OriginalFilename=;ProgramID=$(MSBuildProjectName);ProductName=NanoVNA-App fork ozzysv (automatic filter markers);ProductVersion=1.2.14.0;Comments=Based on OneOfEleven et al v1.1.209 (+OD18) - fork by ozzysv;PrivateBuild=</VerInfo_Keys>
         <Icon_MainIcon>NanoVNA-App_Icon1.ico</Icon_MainIcon>
         <LinkPackageStatics>rtl.lib;vcl.lib;vclwinx.lib;vclimg.lib;VclSmp.lib;vclx.lib;IndyCore.lib;IndySystem.lib;bcbsmp.lib;bindengine.lib</LinkPackageStatics>
         <UsePackages>false</UsePackages>
@@ -200,7 +200,7 @@
         <BCC_MonitorGlobalAndStackData>true</BCC_MonitorGlobalAndStackData>
         <BCC_MonitorThis>true</BCC_MonitorThis>
         <VerInfo_MinorVer>2</VerInfo_MinorVer>
-        <VerInfo_Release>12</VerInfo_Release>
+        <VerInfo_Release>14</VerInfo_Release>
         <BCC_DataAlignment>Paragraph</BCC_DataAlignment>
         <ILINK_HeapReserveSize>0x07000000</ILINK_HeapReserveSize>
         <ILINK_StackReserveSize>0x00200000</ILINK_StackReserveSize>

@@ -16,8 +16,49 @@
 #include "Calibration.h"
 #include "AutoFilter.h"
 #include "CursorLookup.h"
+#include "PortZ.h"
+#include "ImpedanceMagnitude.h"
 
 #pragma package(smart_init)
+
+// Renormalise only temporary display values of S11. Never touch stored samples.
+static double displayPortZ(int channel)
+{
+    return channel == 0 && data_unit.m_vna_data.type != UNIT_TYPE_TINYSA ? settings.portZ : 50.0;
+}
+static complexf displaySParam(const complexf &raw,int channel)
+{
+    return PortZ::reflection(raw,displayPortZ(channel));
+}
+static float displayLogMag(const complexf &raw,int channel)
+{
+    if(channel!=0 || data_unit.m_vna_data.type==UNIT_TYPE_TINYSA) return data_unit.gain10(raw);
+    const complexf c=displaySParam(raw,channel);
+    if (displayPortZ(channel)==50.0 && data_unit.power(c)>1e-20f) return data_unit.gain10(c);
+    return (float)PortZ::logMag(c.real(),c.imag());
+}
+static float displayPhase(const complexf &c,int channel)
+{
+    if(displayPortZ(channel)==50.0) return data_unit.phase(c);
+    return (float)atan2(c.imag(),c.real());
+}
+static String portZTitle(String title,int graph_type)
+{
+    if(displayPortZ(0)==50.0) return title;
+    switch(graph_type) {
+        case GRAPH_TYPE_LOGMAG_S11: case GRAPH_TYPE_LOGMAG_S11S21:
+        case GRAPH_TYPE_LINMAG_S11: case GRAPH_TYPE_LINMAG_S11S21:
+        case GRAPH_TYPE_PHASE_S11: case GRAPH_TYPE_PHASE_S11S21:
+        case GRAPH_TYPE_PHASE_UNWRAP_S11: case GRAPH_TYPE_PHASE_UNWRAP_S11S21:
+        case GRAPH_TYPE_VSWR_S11: case GRAPH_TYPE_RETLOSS_S11:
+        case GRAPH_TYPE_LOGMAG_S21_VSWR_S11: case GRAPH_TYPE_LOGMAG_S21_RETLOSS_S11:
+        case GRAPH_TYPE_SMITH_S11: case GRAPH_TYPE_ADMITTANCE_S11: case GRAPH_TYPE_POLAR_S11:
+        case GRAPH_TYPE_GROUP_DELAY_S11: case GRAPH_TYPE_GROUP_DELAY_S11S21:
+        case GRAPH_TYPE_REAL_IMAG_S11: case GRAPH_TYPE_PHASE_VECTOR_S11:
+            return title + " [" + FloatToStr(displayPortZ(0)) + " ohm]";
+        default: return title;
+    }
+}
 
 #define GL_CLAMP_TO_EDGE 0x812F
 
@@ -385,6 +426,7 @@ __fastcall CGraphs::CGraphs()
 	for (int graph = 0; graph < MAX_GRAPHS; graph++)
 	{
 		m_grid[graph].graph_type = GRAPH_TYPE_SIZE;	// none
+        m_grid[graph].reference_z = 50.0;
 		m_grid[graph].bitmap = new Graphics::TBitmap();
 		if (m_grid[graph].bitmap)
 		{
@@ -2360,6 +2402,7 @@ void __fastcall CGraphs::drawMarkersOnGraph(const int graph, const int mem, cons
 			continue;
 
 		const float level = levels[index];
+        const bool zs = viewGraphType[graph] == GRAPH_TYPE_IMPEDANCE_S11;
 
 		String s[3];
 		if (marker.type == MARKER_TYPE_DELTA)
@@ -2371,10 +2414,12 @@ void __fastcall CGraphs::drawMarkersOnGraph(const int graph, const int mem, cons
 		else
 			s[0] += ", memory " + IntToStr(mem);
 
-		if (marker.type != MARKER_TYPE_DELTA || index_nd < 0 || index_nd >= (int)data_unit.m_point_filt[mem].size())
+		if (marker.type != MARKER_TYPE_DELTA || index_nd < 0 || index_nd >= (int)data_unit.m_point_filt[mem].size() || index_nd >= (int)levels.size())
 		{
 			s[1] =          " Freq    " + common.freqToStr1(Hz, true, true, 6, false) + "Hz";
-			if (!units_str.Trim().IsEmpty())
+			if (zs && level >= IMPEDANCE_MAX)
+                s[2] = " " + id + " >= 200 kOhm ";
+            else if (!units_str.Trim().IsEmpty())
 				s[2].printf(L" %s    %#.4g%s ", id.c_str(), level, units_str.c_str());
 			else
 				s[2].printf(L" %s    %#.4g ", id.c_str(), level);
@@ -2384,7 +2429,9 @@ void __fastcall CGraphs::drawMarkersOnGraph(const int graph, const int mem, cons
 			const double Hz_nd   = data_unit.m_point_filt[mem][index_nd].Hz;
 			const float level_nd = levels[index_nd];
 			s[1] =          " Freq    " + common.freqToStr1(Hz - Hz_nd, true, true, 6, true) + "Hz";
-			if (!units_str.Trim().IsEmpty())
+			if (zs && (level >= IMPEDANCE_MAX || level_nd >= IMPEDANCE_MAX))
+                s[2] = " " + id + " delta N/A ";
+            else if (!units_str.Trim().IsEmpty())
 				s[2].printf(L" %s    %+#.4g%s ", id.c_str(), level - level_nd, units_str.c_str());
 			else
 				s[2].printf(L" %s    %+#.4g ", id.c_str(), level - level_nd);
@@ -2691,6 +2738,8 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 		return;
 
 	const std::vector <float> &levels = m_levels[mem][channel];
+    const bool zs = viewGraphType[graph] == GRAPH_TYPE_IMPEDANCE_S11;
+    if (zs && levels.empty()) return;
 
 	const double level_range = fabs(level_max - level_min);
 
@@ -3034,7 +3083,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 //			else
 			{
 				const double value = nonLinear(level, level_min, level_max, gamma);
-				y = (gy + gh) - IROUND(value * y_scale);
+				y = (gy + gh) - IROUND(zs ? MAX(-1000000.0, MIN(1000000.0, value * y_scale)) : value * y_scale);
 			}
 
 			if (y < gy)
@@ -3058,13 +3107,13 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 				if (!dm)
 				{
 					//s.printf(L"%#.6g", level);
-					s = common.valueToStr(level, false, true, "%#.5g");
+					s = (zs && level >= IMPEDANCE_MAX) ? String(">=200k") : common.valueToStr(level, false, true, "%#.5g");
 				}
 				else
 				{
 					const float level_nd = levels[index_nd];
 					//s.printf(L"%+#.6g", level - level_nd);
-					s = common.valueToStr(level - level_nd, false, true, "%+#.5g");
+					s = (zs && (level >= IMPEDANCE_MAX || level_nd >= IMPEDANCE_MAX)) ? String("N/A") : common.valueToStr(level - level_nd, false, true, "%+#.5g");
 				}
 				if (!units_str.IsEmpty())
 					s += units_str;
@@ -3113,7 +3162,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 //					else
 					{
 						const double value = nonLinear(level, level_min, level_max, gamma);
-						y = (gy + gh) - IROUND(value * y_scale);
+						y = (gy + gh) - IROUND(zs ? MAX(-1000000.0, MIN(1000000.0, value * y_scale)) : value * y_scale);
 					}
 
 					bool up = false;
@@ -3139,13 +3188,13 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 								if (!dm)
 								{
 									//s.printf(L"%#.6g", level);
-									s = common.valueToStr(level, false, true, "%#.5g");
+									s = (zs && level >= IMPEDANCE_MAX) ? String(">=200k") : common.valueToStr(level, false, true, "%#.5g");
 								}
 								else
 								{
 									const float level_nd = levels[index_nd];
 									//s.printf(L"%+#.6g", level - level_nd);
-									s = common.valueToStr(level - level_nd, false, true, "%+#.5g");
+									s = (zs && (level >= IMPEDANCE_MAX || level_nd >= IMPEDANCE_MAX)) ? String("N/A") : common.valueToStr(level - level_nd, false, true, "%+#.5g");
 								}
 								if (!units_str.IsEmpty())
 									s += units_str;
@@ -3196,7 +3245,7 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 //					else
 					{
 						const double value = nonLinear(level, level_min, level_max, gamma);
-						y = (gy + gh) - IROUND(value * y_scale);
+						y = (gy + gh) - IROUND(zs ? MAX(-1000000.0, MIN(1000000.0, value * y_scale)) : value * y_scale);
 					}
 
 					bool up = false;
@@ -3222,13 +3271,13 @@ void __fastcall CGraphs::drawMarkers(const int graph, const int mem, const int c
 								if (!dm)
 								{
 									//s.printf(L"%#.6g", level);
-									s = common.valueToStr(level, false, true, "%#.5g");
+									s = (zs && level >= IMPEDANCE_MAX) ? String(">=200k") : common.valueToStr(level, false, true, "%#.5g");
 								}
 								else
 								{
 									const float level_nd = levels[index_nd];
 									//s.printf(L"%+#.6g", level - level_nd);
-									s = common.valueToStr(level - level_nd, false, true, "%+#.5g");
+									s = (zs && (level >= IMPEDANCE_MAX || level_nd >= IMPEDANCE_MAX)) ? String("N/A") : common.valueToStr(level - level_nd, false, true, "%+#.5g");
 								}
 								if (!units_str.IsEmpty())
 									s += units_str;
@@ -3365,7 +3414,7 @@ void __fastcall CGraphs::drawMouse(const int graph, const int graph_type, const 
                 const double lo=right?viewRightMin[graph]:level_min, hi=right?viewRightMax[graph]:level_max;
                 const double value = nonLinear(level, lo, hi, gamma);
 
-				int y = (gy + gh) - IROUND(value * gh/(hi-lo));
+				int y = (gy + gh) - IROUND(graph_type == GRAPH_TYPE_IMPEDANCE_S11 ? MAX(-1000000.0, MIN(1000000.0, value * gh/(hi-lo))) : value * gh/(hi-lo));
 				if (y < gy) y = gy;
 				else
 				if (y > (gy + gh)) y = gy + gh;
@@ -3607,7 +3656,7 @@ void __fastcall CGraphs::drawMaxMarkers(const int graph, const int graph_type, c
 					s[1] = common.freqToStr1(Hz, true, true, 6, false) + "Hz";
 
 					//if (smith_mode)
-						s[2] = common.valueToStr(level, true, true, "%#.6g") + units;
+						s[2] = (graph_type == GRAPH_TYPE_IMPEDANCE_S11 && level >= IMPEDANCE_MAX) ? String(">= 200 kOhm") : common.valueToStr(level, true, true, "%#.6g") + units;
 
 					const int x = IROUND(freqToX(graph, graph_type, Hz));
 
@@ -3619,7 +3668,7 @@ void __fastcall CGraphs::drawMaxMarkers(const int graph, const int graph_type, c
 //					else
 					{
 						const double value = nonLinear(level, level_min, level_max, gamma);
-						y = (gy + gh) - IROUND(value * y_scale);
+						y = (gy + gh) - IROUND(graph_type == GRAPH_TYPE_IMPEDANCE_S11 ? MAX(-1000000.0, MIN(1000000.0, value * y_scale)) : value * y_scale);
 					}
 
 					bool up = false;
@@ -3694,7 +3743,7 @@ void __fastcall CGraphs::drawMinMarkers(const int graph, const int graph_type, c
 					s[1] = common.freqToStr1(Hz, true, true, 6, false) + "Hz";
 
 					//if (smith_mode)
-						s[2] = common.valueToStr(level, true, true, "%#.6g") + units;
+						s[2] = (graph_type == GRAPH_TYPE_IMPEDANCE_S11 && level >= IMPEDANCE_MAX) ? String(">= 200 kOhm") : common.valueToStr(level, true, true, "%#.6g") + units;
 
 					const int x = IROUND(freqToX(graph, graph_type, Hz));
 
@@ -3706,7 +3755,7 @@ void __fastcall CGraphs::drawMinMarkers(const int graph, const int graph_type, c
 //					else
 					{
 						const double value = nonLinear(level, level_min, level_max, gamma);
-						y = (gy + gh) - IROUND(value * y_scale);
+						y = (gy + gh) - IROUND(graph_type == GRAPH_TYPE_IMPEDANCE_S11 ? MAX(-1000000.0, MIN(1000000.0, value * y_scale)) : value * y_scale);
 					}
 
 					bool up = true;
@@ -3747,7 +3796,7 @@ void __fastcall CGraphs::drawMarkersSmithPolar(const int graph, const int mem, c
 	const bool draw_marker_value = !settings.showMarkersOnGraph;
 	const bool show_marker_text  = settings.showMarkerText;
 
-	const float ref_impedance = 50;
+	const float ref_impedance = (float)displayPortZ(channel);
 
 	const int m_index = m_mouse.marker_index;
 	const int mi      = Form1->selectedMarker();
@@ -3777,15 +3826,15 @@ void __fastcall CGraphs::drawMarkersSmithPolar(const int graph, const int mem, c
 			const double Hz_nd = dm ? data_unit.m_point_filt[mem][index_nd].Hz : 0;
 
 			const double Hz = data_unit.m_point_filt[mem][index].Hz;
-			complexf c = data_unit.m_point_filt[mem][index].sParam[channel];
+			complexf c = displaySParam(data_unit.m_point_filt[mem][index].sParam[channel],channel);
 
 			if (dm)
-				c -= data_unit.m_point_filt[mem][index_nd].sParam[channel];
+				c -= displaySParam(data_unit.m_point_filt[mem][index_nd].sParam[channel],channel);
 
 			const complexf imp   = data_unit.impedance(c, ref_impedance);
 			const complexf imp_p = data_unit.serialToParallel(imp);
 			const float mag      = data_unit.magnitude(c);
-			const float phase    = data_unit.phase(c);
+			const float phase    = displayPhase(c,channel);
 			//const float phase  = (c.real != 0.0f) ? atan2f(c.imag(), c.real) : 0.0f;
 			const float cap      = data_unit.impedanceToCapacitance(imp, Hz);
 			const float ind      = data_unit.impedanceToInductance(imp, Hz);
@@ -3882,15 +3931,15 @@ void __fastcall CGraphs::drawMarkersSmithPolar(const int graph, const int mem, c
 			const double Hz_nd = dm ? data_unit.m_point_filt[mem][index_nd].Hz : 0;
 
 			const double Hz = data_unit.m_point_filt[mem][index].Hz;
-			complexf c = data_unit.m_point_filt[mem][index].sParam[channel];
+			complexf c = displaySParam(data_unit.m_point_filt[mem][index].sParam[channel],channel);
 
 			if (dm)
-				c -= data_unit.m_point_filt[mem][index_nd].sParam[channel];
+				c -= displaySParam(data_unit.m_point_filt[mem][index_nd].sParam[channel],channel);
 
 			const complexf imp   = data_unit.impedance(c, ref_impedance);
 			const complexf imp_p = data_unit.serialToParallel(imp);
 			const float mag      = data_unit.magnitude(c);
-			const float phase    = data_unit.phase(c);
+			const float phase    = displayPhase(c,channel);
 			const float cap      = data_unit.impedanceToCapacitance(imp, Hz);
 			const float ind      = data_unit.impedanceToInductance(imp, Hz);
 			const float cap_p    = data_unit.impedanceToCapacitance(imp_p, Hz);
@@ -4019,7 +4068,7 @@ void __fastcall CGraphs::drawMarkersOnSmithPolarGraph(const int graph, const int
 		int y = gy;
 	#endif
 
-	const float ref_impedance = 50;
+	const float ref_impedance = (float)displayPortZ(channel);
 
 	for (int i = 0; i < (int)settings.m_markers_freq.size(); i++)
 	{
@@ -4037,15 +4086,15 @@ void __fastcall CGraphs::drawMarkersOnSmithPolarGraph(const int graph, const int
 		const double Hz_nd = dm ? data_unit.m_point_filt[mem][index_nd].Hz : 0;
 
 		const double Hz = data_unit.m_point_filt[mem][index].Hz;
-		complexf c = data_unit.m_point_filt[mem][index].sParam[channel];
+		complexf c = displaySParam(data_unit.m_point_filt[mem][index].sParam[channel],channel);
 
 		if (dm)
-			c -= data_unit.m_point_filt[mem][index_nd].sParam[channel];
+			c -= displaySParam(data_unit.m_point_filt[mem][index_nd].sParam[channel],channel);
 
 		const complexf imp   = data_unit.impedance(c, ref_impedance);
 		const complexf imp_p = data_unit.serialToParallel(imp);
 		const float mag      = data_unit.magnitude(c);
-		const float phase    = data_unit.phase(c);
+		const float phase    = displayPhase(c,channel);
 		const float cap      = data_unit.impedanceToCapacitance(imp, Hz);
 		const float ind      = data_unit.impedanceToInductance(imp, Hz);
 		const float cap_p    = data_unit.impedanceToCapacitance(imp_p, Hz);
@@ -4215,7 +4264,7 @@ void __fastcall CGraphs::drawMouseSmithPolar(const int graph, const int graph_ty
 		return;
 	}
 
-	const float ref_impedance = 50.0f;
+	const float ref_impedance = (float)displayPortZ(channel);
 
 	int str_count = 0;
 	//int tx = -1;
@@ -4237,7 +4286,7 @@ void __fastcall CGraphs::drawMouseSmithPolar(const int graph, const int graph_ty
 				const complexf imp   = data_unit.impedance(c, ref_impedance);
 				const complexf imp_p = data_unit.serialToParallel(imp);
 				const float mag      = data_unit.magnitude(c);
-				const float phase    = data_unit.phase(c);
+				const float phase    = displayPhase(c,channel);
 				const float cap      = data_unit.impedanceToCapacitance(imp, Hz);
 				const float ind      = data_unit.impedanceToInductance(imp, Hz);
 				const float cap_p    = data_unit.impedanceToCapacitance(imp_p, Hz);
@@ -4323,12 +4372,12 @@ void __fastcall CGraphs::drawMouseSmithPolar(const int graph, const int graph_ty
 			{
 				// sweep point value
 				const int64_t Hz = data_unit.m_point_filt[mem][index].Hz;
-				const complexf c = data_unit.m_point_filt[mem][index].sParam[channel];
+				const complexf c = displaySParam(data_unit.m_point_filt[mem][index].sParam[channel],channel);
 
 				const complexf imp   = data_unit.impedance(c, ref_impedance);
 				const complexf imp_p = data_unit.serialToParallel(imp);
 				const float mag      = data_unit.magnitude(c);
-				const float phase    = data_unit.phase(c);
+				const float phase    = displayPhase(c,channel);
 				const float cap      = data_unit.impedanceToCapacitance(imp, Hz);
 				const float ind      = data_unit.impedanceToInductance(imp, Hz);
 				const float cap_p    = data_unit.impedanceToCapacitance(imp_p, Hz);
@@ -5889,7 +5938,9 @@ void __fastcall CGraphs::drawSmithChart(const int graph, const int graph_type, c
 	if (bitmap == NULL)
 		return;
 
-	const bool redraw = (   bitmap->Width  != gw
+	const double ref_z = displayPortZ(graph_type==GRAPH_TYPE_SMITH_S11 || graph_type==GRAPH_TYPE_ADMITTANCE_S11 ? 0 : 1);
+	const bool redraw = (   m_grid[graph].reference_z != ref_z
+                                ||    bitmap->Width  != gw
 								|| bitmap->Height != gh
 								|| m_grid[graph].graph_type   != graph_type
 								|| m_grid[graph].grid_colour  != settings.m_colours.grid
@@ -5907,6 +5958,7 @@ void __fastcall CGraphs::drawSmithChart(const int graph, const int graph_type, c
 		if (redraw)
 		{
 			m_grid[graph].graph_type   = graph_type;
+            m_grid[graph].reference_z = ref_z;
 			m_grid[graph].grid_colour  = settings.m_colours.grid;
 			m_grid[graph].back_colour  = settings.m_colours.background;
 			m_grid[graph].vswr2_colour = settings.m_colours.vswr2_line;
@@ -5988,7 +6040,7 @@ void __fastcall CGraphs::drawSmithChart(const int graph, const int graph_type, c
 	{
 		ZeroMemory(&constant_resistance_circles, sizeof(constant_resistance_circles));
 		const int num_points = ARRAY_SIZE(constant_resistance_circles);
-		const float ref_imp = 50.0f;	// center of smith
+		const float ref_imp = (float)ref_z;	// center of smith
 		for (int k = 0; k < num_points; k++)
 		{
 			// left (-1.0) to right (+1.0) across the smith chart
@@ -7270,7 +7322,7 @@ void __fastcall CGraphs::drawLCMatching(const int graph, const int graph_type, c
 	{	// use the free moving mouse position and the sweep cw frequency
 		//Hz = viewCenterHz();
 		Hz = data_unit.m_freq_cw_Hz;
-		c  = cpx;
+		c  = (graph_type==GRAPH_TYPE_SMITH_S11 || graph_type==GRAPH_TYPE_ADMITTANCE_S11 || graph_type==GRAPH_TYPE_POLAR_S11) ? PortZ::to50(cpx,displayPortZ(0)) : cpx;
 	}
 
 	if (Hz <= 0)
@@ -7835,7 +7887,7 @@ void __fastcall CGraphs::drawDetails(const int graph, const int graph_type, Stri
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
 
-	title = title.Trim();
+	title = portZTitle(title.Trim(), graph_type);
 
 	#ifndef USE_OPENGL
 		TFont *font = m_graph_bm->Canvas->Font;
@@ -7986,7 +8038,7 @@ void __fastcall CGraphs::drawDetails(const int graph, const int graph_type, cons
 
 	const t_graph_setting *gs = (graph_type >= 0) ? &settings.m_graph_setting[graph_type] : NULL;
 
-	title = title.Trim();
+	title = portZTitle(title.Trim(), graph_type);
 
 	#ifndef USE_OPENGL
 		TFont *font = m_graph_bm->Canvas->Font;
@@ -8134,6 +8186,7 @@ void __fastcall CGraphs::drawDetails(const int graph, const int graph_type, cons
 				max_s.printf(min_max_fmt.c_str(), m_max[graph].value);
 				max_s = common.trimTrailingZeros(max_s);	// remove any trailing decimal point
 				max_s = "max " + max_s + " " + (isCombinedGraph(graph_type)?String("dB"):units);
+                if (graph_type == GRAPH_TYPE_IMPEDANCE_S11 && m_max[graph].value >= IMPEDANCE_MAX) max_s = "max >= 200 kOhm";
 				max_s = max_s.Trim();
 			}
 			if (m_min[graph].index >= 0)
@@ -8141,6 +8194,7 @@ void __fastcall CGraphs::drawDetails(const int graph, const int graph_type, cons
 				min_s.printf(min_max_fmt.c_str(), m_min[graph].value);
 				min_s = common.trimTrailingZeros(min_s);	// remove any trailing decimal point
 				min_s = "min " + min_s + " " + (isCombinedGraph(graph_type)?String("dB"):units);
+                if (graph_type == GRAPH_TYPE_IMPEDANCE_S11 && m_min[graph].value >= IMPEDANCE_MAX) min_s = "min >= 200 kOhm";
 				min_s = min_s.Trim();
 			}
 
@@ -8233,6 +8287,15 @@ void __fastcall CGraphs::drawDetails(const int graph, const int graph_type, cons
                         (graph_type==GRAPH_TYPE_LOGMAG_S21_PHASE_S21 && c==0) || (c==1 && (combined || graph_type==GRAPH_TYPE_LOGMAG_S21 || graph_type==GRAPH_TYPE_LOGMAG_S11S21 || graph_type==GRAPH_TYPE_LINMAG_S21 || graph_type==GRAPH_TYPE_LINMAG_S11S21 || graph_type==GRAPH_TYPE_PHASE_S21 || graph_type==GRAPH_TYPE_PHASE_S11S21 || graph_type==GRAPH_TYPE_PHASE_UNWRAP_S21 || graph_type==GRAPH_TYPE_PHASE_UNWRAP_S11S21 || graph_type==GRAPH_TYPE_GROUP_DELAY_S21 || graph_type==GRAPH_TYPE_GROUP_DELAY_S11S21));
                     if(!(s21 && settings.memoryS11Only[m]) && sample>=0 && sample<(int)m_levels[m][c].size() && CursorLookup::finite(m_levels[m][c][sample]))
                     {
+                        if (graph_type == GRAPH_TYPE_IMPEDANCE_S11)
+                        {
+                            const complexf raw = data_unit.m_point_filt[m][sample].sParam[0];
+                            const ImpedanceMagnitude::Result z = ImpedanceMagnitude::fromS11(raw.real(), raw.imag());
+                            if (z.state == ImpedanceMagnitude::OPEN) value = "Open (inf)";
+                            else if (ImpedanceMagnitude::limited(z, IMPEDANCE_MAX)) value.printf(L"%#.4g (off scale)", z.ohms);
+                            else value = common.valueToStr(m_levels[m][c][sample],true,false,"%#.6g");
+                        }
+                        else
                         if(graph_type==GRAPH_TYPE_GROUP_DELAY_S11 || graph_type==GRAPH_TYPE_GROUP_DELAY_S21 || graph_type==GRAPH_TYPE_GROUP_DELAY_S11S21 || graph_type==GRAPH_TYPE_SERIES_RJX_S11 || graph_type==GRAPH_TYPE_SERIES_RESISTANCE_S11 || graph_type==GRAPH_TYPE_SERIES_REACTANCE_S11 || graph_type==GRAPH_TYPE_PARALLEL_RJX_S11 || graph_type==GRAPH_TYPE_GJB_S11)
                             value=common.valueToStr(m_levels[m][c][sample],true,false,"%#.6g");
                         else
@@ -8560,11 +8623,11 @@ void __fastcall CGraphs::drawCombinedS21VSWR(const int graph, const int graph_ty
                     v*=rad_2_deg;
                     if(CursorLookup::finite(v)) { while(v>180) v-=360; while(v< -180) v+=360; }
                 } else if(rl) {
-                    v=-data_unit.gain10(data_unit.m_point_filt[m][i].sParam[0]);
-                    if(norm) v+=data_unit.gain10(data_unit.m_point_norm[i].sParam[0]);
+                    v=-displayLogMag(data_unit.m_point_filt[m][i].sParam[0],0);
+                    if(norm) v+=displayLogMag(data_unit.m_point_norm[i].sParam[0],0);
                     if(v>200) v=200; if(v< -200) v=-200;
                 } else {
-                    v=data_unit.VSWR(data_unit.m_point_filt[m][i].sParam[0]);
+                    v=data_unit.VSWR(displaySParam(data_unit.m_point_filt[m][i].sParam[0],0));
                     if(!(v>=1)) v=VSWR_MAX; if(v>VSWR_MAX) v=VSWR_MAX;
                 }
                 m_levels[m][0].push_back(v);
@@ -8777,10 +8840,10 @@ void __fastcall CGraphs::drawLogMagS11S21(const int graph, const int graph_type,
 					for (int i = 0; i < size; i++)
 					{
 						float level;
-						if (retloss) level = -data_unit.gain10(data_unit.m_point_filt[mem][i].sParam[channel]);
-						else level = data_unit.gain10(data_unit.m_point_filt[mem][i].sParam[channel]);
+						if (retloss) level = -displayLogMag(data_unit.m_point_filt[mem][i].sParam[channel],channel);
+						else level = displayLogMag(data_unit.m_point_filt[mem][i].sParam[channel],channel);
 						if (normalise)
-							level -= data_unit.gain10(data_unit.m_point_norm[i].sParam[channel]);
+							level += (retloss ? 1.0f : -1.0f) * displayLogMag(data_unit.m_point_norm[i].sParam[channel],channel);
 						m_levels[mem][channel][i] = level;
 					}
 				}
@@ -8975,9 +9038,9 @@ void __fastcall CGraphs::drawLinMagS11S21(const int graph, const int graph_type,
 					m_levels[mem][channel].resize(size);
 					for (int i = 0; i < size; i++)
 					{
-						float level = data_unit.magnitude(data_unit.m_point_filt[mem][i].sParam[channel]);
+						float level = data_unit.magnitude(displaySParam(data_unit.m_point_filt[mem][i].sParam[channel],channel));
 						if (normalise)
-							level -= data_unit.magnitude(data_unit.m_point_norm[i].sParam[channel]);
+							level -= data_unit.magnitude(displaySParam(data_unit.m_point_norm[i].sParam[channel],channel));
 						m_levels[mem][channel][i] = level;
 					}
 				}
@@ -9194,9 +9257,9 @@ void __fastcall CGraphs::drawPhaseS11S21(const int graph, const int graph_type, 
 					// compute the phase (in degrees)
 					for (int i = 0; i < size; i++)
 					{
-						float level = data_unit.phase(data_unit.m_point_filt[mem][i].sParam[channel]);
+						float level = displayPhase(displaySParam(data_unit.m_point_filt[mem][i].sParam[channel],channel),channel);
 						if (normalise)
-							level -= data_unit.phase(data_unit.m_point_norm[i].sParam[channel]);
+							level -= displayPhase(displaySParam(data_unit.m_point_norm[i].sParam[channel],channel),channel);
 						m_levels[mem][channel][i] = level * rad_2_deg;
 					}
 
@@ -9397,9 +9460,9 @@ void __fastcall CGraphs::drawVSWRReturnLossS11(const int graph, const int graph_
 			{
 				for (int i = 0; i < size; i++)
 				{
-					float level = data_unit.VSWR(data_unit.m_point_filt[mem][i].sParam[channel]);
+					float level = data_unit.VSWR(displaySParam(data_unit.m_point_filt[mem][i].sParam[channel],channel));
 					if (normalise)
-						level -= data_unit.VSWR(data_unit.m_point_norm[i].sParam[channel]);
+						level -= data_unit.VSWR(displaySParam(data_unit.m_point_norm[i].sParam[channel],channel));
 					m_levels[mem][channel].push_back(level);
 				}
 			}
@@ -9575,29 +9638,38 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 	// ***************
 	// calculate the impedance
 
+    bool limited_trace[MAX_MEMORIES] = {false};
+    bool any_limited = false;
+    bool invalid_trace = false;
+    std::vector<float> unsmoothed[MAX_MEMORIES];
 	for (int mem = 0; mem < MAX_MEMORIES; mem++)
 	{
 		const int size = data_unit.freqArraySize(mem);
 		if (size > 0 && settings.memoryEnable[mem])
 		{
-			const bool normalise = ((int)data_unit.m_point_norm.size() == size && settings.normalisationEnabled) ? true : false;
-			const int channel = 0;
-			{
-				m_levels[mem][channel].resize(size);
-				for (int i = 0; i < size; i++)
-				{
-					complexf c = data_unit.m_point_filt[mem][i].sParam[channel];
-					complexf z = data_unit.impedance(c, 50);
-					float Zs   = data_unit.magnitude(z);
-					if (normalise)
-					{
-						c   = data_unit.m_point_norm[i].sParam[channel];
-						z   = data_unit.impedance(c, 50);
-						Zs -= data_unit.magnitude(z);
-					}
-					m_levels[mem][channel][i] = Zs;
-				}
-			}
+            const int channel = 0;
+            if (size > (int)data_unit.m_point_filt[mem].size()) continue;
+            m_levels[mem][channel].resize(size);
+            for (int i = 0; i < size; i++)
+            {
+                const complexf c = data_unit.m_point_filt[mem][i].sParam[channel];
+                const ImpedanceMagnitude::Result z = ImpedanceMagnitude::fromS11(c.real(), c.imag());
+                if (z.state == ImpedanceMagnitude::INVALID)
+                {
+                    // Do not turn invalid samples into false zero-ohm readings.
+                    m_levels[mem][channel].clear();
+                    invalid_trace = true;
+                    break;
+                }
+                if (ImpedanceMagnitude::limited(z, IMPEDANCE_MAX)) limited_trace[mem] = true;
+                m_levels[mem][channel][i] = ImpedanceMagnitude::plotValue(z, IMPEDANCE_MAX);
+            }
+            // Avoid smearing an open/overrange sample into neighbouring finite readings.
+            if (limited_trace[mem] && !m_levels[mem][channel].empty())
+            {
+                any_limited = true;
+                unsmoothed[mem].swap(m_levels[mem][channel]);
+            }
 		}
 	}
 
@@ -9605,6 +9677,8 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 	// curve smoothing
 
 	traceSmooth(graph, graph_type);
+    for (int mem = 0; mem < MAX_MEMORIES; ++mem)
+        if (!unsmoothed[mem].empty()) unsmoothed[mem].swap(m_levels[mem][0]);
 
 	// ***************
 	// decide the graph vertical range
@@ -9616,6 +9690,16 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 	double max_levels;
 	double min_levels;
 	computeGraphMinMax(graph, graph_type, max_levels, min_levels);
+    // A trace containing only open samples can otherwise have a zero-width
+    // range after the float conversion in drawMarkers().
+    if (!viewYActive[graph] && any_limited && min_levels >= IMPEDANCE_MAX - 0.1)
+    {
+        max_levels = IMPEDANCE_MAX;
+        min_levels = IMPEDANCE_MAX * 0.95;
+        viewRenderedMin[graph] = min_levels;
+        viewRenderedMax[graph] = max_levels;
+        viewRenderedValid[graph] = true;
+    }
 
 	// ***************
 
@@ -9624,9 +9708,9 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 	const double gamma = (isFrequencyGraph(graph_type) && viewYActive[graph]) ? 1.0 : settings.m_graph_setting[graph_type].gamma;
 
 	if (gamma <= GAMMA_MIN)
-		drawMagLines(graph, true, min_levels, max_levels, 0.00001, "%#.6f", "");
+		drawMagLines(graph, true, min_levels, max_levels, 0.00001, "%#.6f", " Ohm");
 	else
-		drawNoneLinMagLines(graph, true, min_levels, max_levels, gamma, 0.00001, "%#.6f", "");
+		drawNoneLinMagLines(graph, true, min_levels, max_levels, gamma, 0.00001, "%#.6f", " Ohm");
 
 	{	// compute the graph points
 		const double range_levels = fabs(max_levels - min_levels);
@@ -9660,7 +9744,7 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 							#endif
 						}
 						m_line_points[graph][mem][channel][i].x = freqToX(graph, graph_type, Hz);
-						m_line_points[graph][mem][channel][i].y = (gy + gh) - ((float)level * y_scale);
+						m_line_points[graph][mem][channel][i].y = (gy + gh) - (float)MAX(-1000000.0, MIN(1000000.0, level * y_scale));
 					}
 				}
 			}
@@ -9693,7 +9777,7 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 			if (show_marker_text && settings.showMarkersOnGraph && settings.memoryEnable[m] && draw_on_graph)
 			{
 				if (data_unit.m_vna_data.type != UNIT_TYPE_TINYSA)
-					drawMarkersOnGraph(graph, m, channel, " Ohm", "S11  ");
+					drawMarkersOnGraph(graph, m, channel, " Ohm", "S11 |Zs|");
 				else
 					drawMarkersOnGraph(graph, m, channel, " Ohm", "Line ");
 				draw_on_graph = false;
@@ -9705,9 +9789,9 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 		m_graph_bm->Canvas->Font = font;
 	#endif
 
-	String units = "";
+	String units = " Ohm";
 	String s[MAX_CHANNELS];
-	s[0] = (data_unit.m_vna_data.type != UNIT_TYPE_TINYSA) ? "S11 Zs" : "line";
+	s[0] = (data_unit.m_vna_data.type != UNIT_TYPE_TINYSA) ? "S11 |Zs|" : "line";
 	s[1] = "";
 
 	if (gs && gs->show_max_marker)
@@ -9750,7 +9834,9 @@ void __fastcall CGraphs::drawImpedanceS11(const int graph, const int graph_type,
 			}
 		}
 
-		String title = "Freq |Impedance S11|";
+		String title = "Freq |Impedance S11| (S11 |Zs|)";
+        if (any_limited) title += " [open/overrange: 200 kOhm limit]";
+        if (invalid_trace) title += " [invalid trace omitted]";
 		drawDetails(graph, graph_type, 1, mem, index, title, units, s, s_value, "%#.6f");
 	}
 }
@@ -10408,12 +10494,12 @@ void __fastcall CGraphs::drawGroupDelayS11S21(const int graph, const int graph_t
 					m_levels[mem][channel].resize(size);
 					for (int i = 0; i < size; i++)
 					{
-						complexf sparam = data_unit.m_point_filt[mem][i].sParam[channel];
-						float level = data_unit.phase(sparam);
+						complexf sparam = displaySParam(data_unit.m_point_filt[mem][i].sParam[channel],channel);
+						float level = displayPhase(sparam,channel);
 						if (normalise)
 						{
-							sparam = data_unit.m_point_norm[i].sParam[channel];
-							level -= data_unit.phase(sparam);
+							sparam = displaySParam(data_unit.m_point_norm[i].sParam[channel],channel);
+							level -= displayPhase(sparam,channel);
 						}
 						phase[i] = level * rad_2_deg;
 					}
@@ -11097,9 +11183,9 @@ void __fastcall CGraphs::drawRealImag(const int graph, const int graph_type, con
 				m_levels[mem][chan + 1].resize(size);
 				for (int i = 0; i < size; i++)
 				{
-					complexf sparam = data_unit.m_point_filt[mem][i].sParam[channel];
+					complexf sparam = displaySParam(data_unit.m_point_filt[mem][i].sParam[channel],channel);
 					if (normalise)
-						sparam -= data_unit.m_point_norm[i].sParam[channel];
+						sparam -= displaySParam(data_unit.m_point_norm[i].sParam[channel],channel);
 					m_levels[mem][chan + 0][i] = sparam.real();
 					m_levels[mem][chan + 1][i] = sparam.imag();
 				}
@@ -11572,9 +11658,9 @@ void __fastcall CGraphs::drawSmithS11S21(const int graph, const int graph_type, 
 				m_levels[mem][channel + 1].resize(size);
 				for (int i = 0; i < size; i++)
 				{
-					complexf sparam = data_unit.m_point_filt[mem][i].sParam[s_channel];
+					complexf sparam = displaySParam(data_unit.m_point_filt[mem][i].sParam[s_channel],s_channel);
 					if (normalise)
-						sparam -= data_unit.m_point_norm[i].sParam[s_channel];
+						sparam -= displaySParam(data_unit.m_point_norm[i].sParam[s_channel],s_channel);
 					m_levels[mem][channel + 0][i] = sparam.real();
 					m_levels[mem][channel + 1][i] = sparam.imag();
 				}
@@ -11711,6 +11797,7 @@ void __fastcall CGraphs::drawSmithS11S21(const int graph, const int graph_type, 
 		{
 			String title = admittance ? "Freq Admittance" : "Freq Smith";
 			title += (s_channel <= 0) ? " S11" : " S21";
+            title = portZTitle(title,graph_type);
 			#ifndef USE_OPENGL
 				m_graph_bm->Canvas->Font->Color = settings.m_colours.font;
 				m_graph_bm->Canvas->TextOut(gx - 40, gy - 5 - (th * 2), title);
@@ -11771,9 +11858,9 @@ void __fastcall CGraphs::drawPolarS11S21(const int graph, const int graph_type, 
 				m_levels[mem][channel + 1].resize(size);
 				for (int i = 0; i < size; i++)
 				{
-					complexf sparam = data_unit.m_point_filt[mem][i].sParam[s_channel];
+					complexf sparam = displaySParam(data_unit.m_point_filt[mem][i].sParam[s_channel],s_channel);
 					if (normalise)
-						sparam -= data_unit.m_point_norm[i].sParam[s_channel];
+						sparam -= displaySParam(data_unit.m_point_norm[i].sParam[s_channel],s_channel);
 					m_levels[mem][channel + 0][i] = sparam.real();
 					m_levels[mem][channel + 1][i] = sparam.imag();
 				}
@@ -11910,6 +11997,7 @@ void __fastcall CGraphs::drawPolarS11S21(const int graph, const int graph_type, 
 		{
 			String title = "Freq Polar";
 			title += (s_channel <= 0) ? " S11" : " S21";
+            title = portZTitle(title,graph_type);
 			#ifndef USE_OPENGL
 				m_graph_bm->Canvas->Font->Color = settings.m_colours.font;
 				m_graph_bm->Canvas->TextOut(gx - 40, gy - 5 - (th * 2), title);
@@ -11969,7 +12057,7 @@ void __fastcall CGraphs::drawPhaseVectorS11S21(const int graph, const int graph_
 				m_levels[mem][channel + 1].resize(size);
 				for (int i = 0; i < size; i++)
 				{
-					const complexf sparam = data_unit.m_point_filt[mem][i].sParam[s_channel];
+					const complexf sparam = displaySParam(data_unit.m_point_filt[mem][i].sParam[s_channel],s_channel);
 					m_levels[mem][channel + 0][i] = sparam.real();
 					m_levels[mem][channel + 1][i] = sparam.imag();
 				}
@@ -12039,6 +12127,7 @@ void __fastcall CGraphs::drawPhaseVectorS11S21(const int graph, const int graph_
 		{
 			String title = "Freq Phase Vector";
 			title += (s_channel <= 0) ? " S11" : " S21";
+            title = portZTitle(title,graph_type);
 			#ifndef USE_OPENGL
 				m_graph_bm->Canvas->Font->Color = settings.m_colours.font;
 				m_graph_bm->Canvas->TextOut(gx - 40, gy - 5 - (th * 2), title);

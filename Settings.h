@@ -108,6 +108,7 @@ private:
 	int m_tdr_window;
 
 	int m_output_power;
+	double m_port_z;
 
 	int m_median_filter_level;
 
@@ -250,6 +251,7 @@ public:
 	__property int tdrWindow               = {read = m_tdr_window, write = m_tdr_window};
 
 	__property int outputPower             = {read = m_output_power, write = m_output_power};
+	__property double portZ = {read = m_port_z, write = m_port_z};
 
 	__property int graphType[const int index] = {read = getGraphType, write = setGraphType};
 

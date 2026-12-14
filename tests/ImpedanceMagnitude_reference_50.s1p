@@ -1,0 +1,13 @@
+! Physical series impedance magnitude reference, 50-ohm S11
+! 1 MHz: short; 2 MHz: 25 ohms; 3 MHz: 50 ohms; 4 MHz: 75 ohms
+! 5 MHz: 30+j40 ohms; 6 MHz: 30-j40 ohms; 7 MHz: open
+! 8 MHz: near-open, above the 200 kOhm plot ceiling
+# MHz S RI R 50
+1 -1 0
+2 -0.3333333333333333 0
+3 0 0
+4 0.2 0
+5 0 0.5
+6 0 -0.5
+7 1 0
+8 0.99999 0

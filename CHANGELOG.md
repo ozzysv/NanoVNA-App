@@ -2,6 +2,20 @@
 
 All notable changes to the ozzysv fork of NanoVNA-App are documented here. Version numbers refer to this fork, not upstream NanoVNA-App. Earlier internal AutoFilter builds are summarized under 1.2.0.
 
+## v1.2.14
+
+- Rename the existing impedance magnitude graph to `|Impedance S11| (S11 |Zs|)` in the main and separate graph windows; retain its existing graph type ID (13).
+- Compute physical impedance magnitude directly from complex 50-ohm S11 using double-precision intermediates, independently of Port-Z and display normalisation.
+- Correct ideal open-circuit handling in the magnitude graph and S11 impedance information readout, without changing the shared impedance conversion used by other graphs.
+- Retain the existing 200 kOhm plotting limit; label open/overrange traces and saturated markers, and avoid undefined delta values at the limit.
+- Add explicit ohm units to the magnitude graph and its readouts.
+- Add a standalone C++98 mathematical regression test and a 50-ohm Touchstone reference file.
+- Synchronise application and project version metadata. No changes to DFM layouts, calibration, communication, S21 or stored Touchstone data.
+
+## v1.2.13
+
+- Add display-only Port-Z renormalisation for reflection quantities and update interface layout. Stored S-parameters and Touchstone import/export remain referenced to 50 ohms.
+
 ## [1.2.12]
 
 ### Changed

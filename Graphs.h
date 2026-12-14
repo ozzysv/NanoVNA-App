@@ -160,6 +160,7 @@ class CGraphs
 		struct
 		{
 			int    graph_type;
+            double reference_z;
 			TColor vswr2_colour;
 			TColor grid_colour;
 			TColor back_colour;

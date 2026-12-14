@@ -20,6 +20,7 @@
 #include "Unit1.h"
 #include "common.h"
 #include "PortablePaths.h"
+#include "PortZ.h"
 
 //#pragma package(smart_init)
 
@@ -193,6 +194,7 @@ CSettings::CSettings()
 	m_tdr_window = 6;
 
 	m_output_power = -1; // auto
+	m_port_z = 50.0;
 
 	m_median_filter_level = 0;
 
@@ -988,6 +990,14 @@ void __fastcall CSettings::load()
 			continue;
 		}
 
+		if (params[0] == "port_z")
+		{
+			double z;
+			if (params.size() >= 2 && TryStrToFloat(common.localiseDecimalPoint(params[1]), z) && PortZ::valid(z))
+				m_port_z = z;
+			continue;
+		}
+
 		if (params[0] == "output_power")
 		{
 			if (params.size() >= 2)
@@ -1688,6 +1698,8 @@ void __fastcall CSettings::save()
 	buffer.push_back(s);
 
 	s.printf(L"output_power %d", m_output_power);
+	buffer.push_back(s);
+	s.printf(L"port_z %.15g", m_port_z);
 	buffer.push_back(s);
 
 	s.printf(L"median_filter_level %d", m_median_filter_level);

@@ -225,6 +225,8 @@ __published:
 	TLabel *OutputPowerLabel2;
 	TLabel *OutputPowerLabel1;
 	TTrackBar *OutputPowerTrackBar;
+	TLabel *PortZLabel;
+	TComboBox *PortZComboBox;
 	TBitBtn *SetScanRangeToVNAScanRangeBitBtn;
 	TMenuItem *N4;
 	TMenuItem *Deselectmarker1;
@@ -413,6 +415,8 @@ __published:
 	void __fastcall EDelayEditKeyDown(TObject *Sender, WORD &Key, TShiftState Shift);
 	void __fastcall ShowMarkersOnGraphToggleSwitchClick(TObject *Sender);
 	void __fastcall OutputPowerTrackBarChange(TObject *Sender);
+	void __fastcall PortZComboBoxCommit(TObject *Sender);
+	void __fastcall PortZComboBoxKeyDown(TObject *Sender, WORD &Key, TShiftState Shift);
 	void __fastcall MemorySpeedButtonClick(TObject *Sender);
 	void __fastcall MarkerListBoxDblClick(TObject *Sender);
 	void __fastcall GraphPaintBoxMouseEnter(TObject *Sender);

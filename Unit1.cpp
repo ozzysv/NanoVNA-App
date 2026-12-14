@@ -35,6 +35,8 @@
 #include "ScreenCapture.h"
 #include "common.h"
 #include "PortablePaths.h"
+#include "PortZ.h"
+#include "ImpedanceMagnitude.h"
 #include "LCMatch.h"
 #include "Calibration.h"
 
@@ -575,16 +577,12 @@ void __fastcall TForm1::FormCreate(TObject *Sender)
 	}
 
 	{	// make a title string to use in the title bar
-		String windows_ver = common.windowsVer;
-		String local_name  = common.localName;
-
-		common.title = "NanoVNA-App fork ozzysv v1.2.12 (automatic filter markers)";
+		common.title = "NanoVNA-App fork ozzysv v1.2.14 (automatic filter markers)";
 		#ifdef _DEBUG
 			common.title += " (Debug)";
 		#endif
 
 		this->Caption = common.title;
-		StatusBar2->Panels->Items[0]->Text = windows_ver + " " + local_name + " '" + String(common.decimalPoint()) + "'";
 	}
 
 	#ifndef USE_OPENGL
@@ -701,18 +699,18 @@ void __fastcall TForm1::FormCreate(TObject *Sender)
 
 	DeleteFrequencyMarkersBitBtn->Enabled = false;
 
-	StatusBar1->Panels->Items[1]->Text = "Points";
-	StatusBar1->Panels->Items[2]->Text = "Seg";
-	StatusBar1->Panels->Items[3]->Text = "History";
-	StatusBar1->Panels->Items[4]->Text = "Scans";
+	StatusBar1->Panels->Items[0]->Text = "Points";
+	StatusBar1->Panels->Items[1]->Text = "Seg";
+	StatusBar1->Panels->Items[2]->Text = "History";
+	StatusBar1->Panels->Items[3]->Text = "Scans";
 	updateStepDisplay();
-	StatusBar1->Panels->Items[6]->Text = common.libusbVersion;
+	StatusBar1->Panels->Items[5]->Text = common.libusbVersion;
 
-	StatusBar2->Panels->Items[1]->Text = "Points/sec";
-	StatusBar2->Panels->Items[2]->Text = "Battery";
-	StatusBar2->Panels->Items[3]->Text = "Threshold (Hz)";
-	StatusBar2->Panels->Items[4]->Text = "Point RBW (Hz)";
-	StatusBar2->Panels->Items[5]->Text = "Device";
+	StatusBar2->Panels->Items[0]->Text = "Points/sec";
+	StatusBar2->Panels->Items[1]->Text = "Battery";
+	StatusBar2->Panels->Items[2]->Text = "Threshold (Hz)";
+	StatusBar2->Panels->Items[3]->Text = "Point RBW (Hz)";
+	StatusBar2->Panels->Items[4]->Text = "Device";
 
 	// ***************
 	// clear warnings
@@ -1769,7 +1767,7 @@ void __fastcall TForm1::createGraphTypeMenus()
 				case 17: graph_type = GRAPH_TYPE_REAL_IMAG_S21;          s = "S-Parameters S21";          break;
 				case 18: graph_type = GRAPH_TYPE_VSWR_S11;               s = "VSWR S11";                  break;
 				case 19: graph_type = GRAPH_TYPE_RETLOSS_S11;            s = "Return Loss S11";            break;
-				case 20: graph_type = GRAPH_TYPE_IMPEDANCE_S11;          s = "|Impedance S11|";           break;
+				case 20: graph_type = GRAPH_TYPE_IMPEDANCE_S11;          s = "|Impedance S11| (S11 |Zs|)";           break;
 				case 21: graph_type = GRAPH_TYPE_SERIES_RJX_S11;         s = "Series R+jX S11";           break;
 				case 22: graph_type = GRAPH_TYPE_GJB_S11;                s = "Admittance G+jB S11";        break;
 				case 23: graph_type = GRAPH_TYPE_PARALLEL_RJX_S11;       s = "Parallel R||jX S11";         break;
@@ -2013,6 +2011,8 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 	//const bool freq_mode  = graphs.isFrequencyGraph(graph_type);
 	const bool smith_mode = graphs.isSmithGraph(graph_type) || graphs.isAdmittanceGraph(graph_type) || graphs.isPolarGraph(graph_type);
 	const bool tdr_mode   = graphs.isTDRGraph(graph_type);
+    const double port_z = data_unit.m_vna_data.type == UNIT_TYPE_TINYSA ? 50.0 : settings.portZ;
+    const bool reflection_chart = graph_type == GRAPH_TYPE_SMITH_S11 || graph_type == GRAPH_TYPE_ADMITTANCE_S11 || graph_type == GRAPH_TYPE_POLAR_S11;
 
 	//const int gx = graphs.m_graph_pos[graph].x;
 	//const int gy = graphs.m_graph_pos[graph].y;
@@ -2032,7 +2032,7 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
   boolean markerflag=false;
 
 	const int mem = (p_mem >= 0 && p_index >= 0) ? p_mem : data_unit.firstUsedMem(true, 0);
-	if(mem < 0)
+	if(mem < 0 || mem >= MAX_MEMORIES)
 		return false;
 
 	if (smith_mode && re_im_dist > 1.0)
@@ -2043,7 +2043,7 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 
 	if (graphs.m_graph_bm)
 	{
-		if (!tdr_mode && graph == p_graph && p_mem >= 0 && p_index >= 0)
+		if (!tdr_mode && graph == p_graph && p_mem >= 0 && p_mem < MAX_MEMORIES && p_index >= 0 && p_index < (int)data_unit.m_point_filt[p_mem].size())
 		{
 			Hz = data_unit.m_point_filt[p_mem][p_index].Hz;
 
@@ -2103,27 +2103,29 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 	if (Hz > 0 && !tdr_mode)
 	{
 		const int size = data_unit.freqArraySize(mem);
-		if (size < 4)
+		if (size <= 0 || size > (int)data_unit.m_point_filt[mem].size())
 			return false;
 
 		if (index >= 0 && index < size)
 //		if (1)
 		{  // mouse is over a graph line
 
-			const complexf c(re, im);
+			const complexf c = (smith_mode && p_index<0 && p_graph==graph && graphs.m_mouse.mag>=0) ? graphs.m_mouse.cpx : complexf(re, im);
 
 			const float ref_impedance = 50;
-			const complexf c0 = (smith_mode && p_index<0) ? c : data_unit.m_point_filt[mem][index].s11;
+            const bool free_chart = smith_mode && p_index<0;
+            const complexf raw0 = free_chart ? (reflection_chart ? PortZ::to50(c,port_z) : c) : data_unit.m_point_filt[mem][index].s11;
+            const complexf c0 = (free_chart && reflection_chart) ? c : PortZ::reflection(raw0,port_z);
 			const complexf c1 = (smith_mode && p_index<0) ? c : data_unit.m_point_filt[mem][index].s21;
 
-			const complexf imp            = data_unit.impedance(c0, ref_impedance);
+			const complexf imp            = data_unit.impedance(raw0, ref_impedance);
 			const complexf imp_p          = data_unit.serialToParallel(imp);
-			const float return_loss       = -data_unit.gain10(c0);
+			const float return_loss       = (port_z==50.0 && data_unit.power(c0)>1e-20f ? -data_unit.gain10(c0) : -(float)PortZ::logMag(c0.real(),c0.imag()));
 			const float vswr              = data_unit.VSWR(c0);
 			const float s11_mag           = data_unit.magnitude(c0);
-			const float quality_factor    = data_unit.qualityFactor(c0, ref_impedance);
-			const float s11_z             = data_unit.magnitude(imp);
-			const float s11_phase         = data_unit.phase(c0);
+			const float quality_factor    = data_unit.qualityFactor(raw0, ref_impedance);
+			const ImpedanceMagnitude::Result s11_z = ImpedanceMagnitude::fromS11(raw0.real(), raw0.imag());
+			const float s11_phase         = (port_z==50.0 ? data_unit.phase(c0) : (float)atan2(c0.imag(),c0.real()));
 
 			const float s21_gain          = data_unit.gain10(c1);
 			const float s21_mag           = data_unit.magnitude(c1);
@@ -2167,6 +2169,14 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 				v                           = data_unit.m_point_filt[mem][n].s11;
 				cpx                         = w * v;
 				s11_group_delay_sec         = (cpx.imag() == 0 || delta_freq == 0) ? 0.0f : (float)(atan2(cpx.real(), cpx.imag()) / (2 * M_PI * delta_freq));
+                if (port_z != 50.0 && delta_freq != 0)
+                {
+                    const complexf w0=PortZ::reflection(w,port_z), v0=PortZ::reflection(v,port_z);
+                    double dp=atan2(v0.imag(),v0.real())-atan2(w0.imag(),w0.real());
+                    if(dp>M_PI) dp-=2*M_PI;
+                    if(dp< -M_PI) dp+=2*M_PI;
+                    s11_group_delay_sec=(float)(-dp/(2*M_PI*delta_freq));
+                }
 				w                           = data_unit.m_point_filt[mem][m].s21;
 				v                           = data_unit.m_point_filt[mem][n].s21;
 				cpx                         = w * v;
@@ -2226,8 +2236,15 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 			s.printf("%0.3f", quality_factor);
 			MarkerS11QualityFactorLabel->Caption = s;
 
-			s.printf("%0.3f", s11_z);
-			MarkerS11ZLabel->Caption = s;
+			if (s11_z.state == ImpedanceMagnitude::OPEN)
+                s = "Open (inf)";
+            else if (s11_z.state == ImpedanceMagnitude::INVALID)
+                s = "--";
+            else if (s11_z.ohms > IMPEDANCE_MAX)
+                s.printf("%0.4g", s11_z.ohms);
+            else
+                s.printf("%0.3f", s11_z.ohms);
+            MarkerS11ZLabel->Caption = s;
 
 			s.printf("%+0.1f\xb0", s11_phase * rad_2_deg);
 			MarkerS11PhaseLabel->Caption = s;
@@ -2289,19 +2306,22 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 		}
 		else
 		{  // mouse is on empty space
+            if (!smith_mode || p_graph != graph || graphs.m_mouse.mag < 0)
+                return false;
 
-			const complexf c(re, im);
+			const complexf c = (smith_mode && p_index<0 && p_graph==graph && graphs.m_mouse.mag>=0) ? graphs.m_mouse.cpx : complexf(re, im);
+            const complexf raw0 = reflection_chart ? PortZ::to50(c,port_z) : c;
+            const complexf display0 = reflection_chart ? c : PortZ::reflection(raw0,port_z);
+            const float ref_impedance = 50;
 
-			const float ref_impedance = 50;
-
-			const complexf imp            = data_unit.impedance(c, ref_impedance);
+			const complexf imp            = data_unit.impedance(raw0, ref_impedance);
 			const complexf imp_p          = data_unit.serialToParallel(imp);
-			const float return_loss       = data_unit.gain10(c);
-			const float vswr              = data_unit.VSWR(c);
-			const float s11_mag           = data_unit.magnitude(c);
-			const float quality_factor    = data_unit.qualityFactor(c, ref_impedance);
-			const float s11_z             = data_unit.magnitude(imp);
-			const float s11_phase         = data_unit.phase(c);
+			const float return_loss       = -(float)PortZ::logMag(display0.real(),display0.imag());
+			const float vswr              = data_unit.VSWR(display0);
+			const float s11_mag           = data_unit.magnitude(display0);
+			const float quality_factor    = data_unit.qualityFactor(raw0, ref_impedance);
+			const ImpedanceMagnitude::Result s11_z = ImpedanceMagnitude::fromS11(raw0.real(), raw0.imag());
+			const float s11_phase         = (port_z==50.0 ? data_unit.phase(display0) : (float)atan2(display0.imag(),display0.real()));
 
 			const float s21_gain          = data_unit.gain10(c);
 			const float s21_mag           = data_unit.magnitude(c);
@@ -2331,25 +2351,6 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 			String ind_str   = common.valueToStr(ind,    false, true).Trim() + " H";
 			String indp_str  = common.valueToStr(ind_p,  false, true).Trim() + " H";
 
-			float s11_group_delay_sec;
-			float s21_group_delay_sec;
-			{
-				complexf w;
-				complexf v;
-				complexf cpx;
-
-				const int m                 = (index == 0) ? 0 : index - 1;
-				const int n                 = (index >= (size - 1)) ? size - 1 : index + 1;
-				const int64_t delta_freq    = data_unit.m_point_filt[mem][n].Hz - data_unit.m_point_filt[mem][m].Hz;
-				w                           = data_unit.m_point_filt[mem][m].s11;
-				v                           = data_unit.m_point_filt[mem][n].s11;
-				cpx                         = w * v;
-				s11_group_delay_sec         = (cpx.imag() == 0 || delta_freq == 0) ? 0.0f : (float)(atan2(cpx.real(), cpx.imag()) / (2 * M_PI * delta_freq));
-				w                           = data_unit.m_point_filt[mem][m].s21;
-				v                           = data_unit.m_point_filt[mem][n].s21;
-				cpx                         = w * v;
-				s21_group_delay_sec         = (cpx.imag() == 0 || delta_freq == 0) ? 0.0f : (float)(atan2(cpx.real(), cpx.imag()) / (2 * M_PI * delta_freq));
-			}
 
 			if(p_index > 0 || markerflag) {
 			  MarkerFrequencyLabel->Caption = common.freqToStrMHz(Hz) + " MHz";
@@ -2370,9 +2371,9 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 			s = res_str + " " + ((imp.imag() >= 0) ? "+j" : "-j") + resj_str;
 			MarkerS11ImpedanceLabel->Caption = s;
 
-			res_str=common.valueToStr(c.real(),  false, true).Trim();
-			resj_str=common.valueToStr(fabs(c.imag()),  false, true).Trim();
-			s = res_str + " " + ((c.imag() >= 0) ? "+j" : "-j") + resj_str;
+			res_str=common.valueToStr(display0.real(),  false, true).Trim();
+			resj_str=common.valueToStr(fabs(display0.imag()),  false, true).Trim();
+			s = res_str + " " + ((display0.imag() >= 0) ? "+j" : "-j") + resj_str;
 			MarkerS11RealImagLabel->Caption = s;
 
 			s.printf("%0.7f %cj%0.7f", 1/imp_p.real(), (imp_p.imag() >= 0) ? '-' : '+', fabsf(1/imp_p.imag()));
@@ -2404,8 +2405,15 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 			s.printf("%0.3f", quality_factor);
 			MarkerS11QualityFactorLabel->Caption = s;
 
-			s.printf("%0.3f", s11_z);
-			MarkerS11ZLabel->Caption = s;
+			if (s11_z.state == ImpedanceMagnitude::OPEN)
+                s = "Open (inf)";
+            else if (s11_z.state == ImpedanceMagnitude::INVALID)
+                s = "--";
+            else if (s11_z.ohms > IMPEDANCE_MAX)
+                s.printf("%0.4g", s11_z.ohms);
+            else
+                s.printf("%0.3f", s11_z.ohms);
+            MarkerS11ZLabel->Caption = s;
 
 			s.printf("%+0.1f\xb0", s11_phase * rad_2_deg);
 			MarkerS11PhaseLabel->Caption = s;
@@ -2413,8 +2421,7 @@ bool __fastcall TForm1::updateInfoPanel2(const int graph)
 			ws.printf(L"%0.3g\u2220%+0.1f\xb0", s11_mag, s11_phase * rad_2_deg);
 			MarkerS11PolarLabel->Caption = ws;
 
-			s = common.valueToStr(s11_group_delay_sec, false, true) + " s";
-			MarkerS11GroupDelayLabel->Caption = s;
+			MarkerS11GroupDelayLabel->Caption = "";
 
 
 			// S21 info
@@ -2752,7 +2759,7 @@ void __fastcall TForm1::updateNumberOfPointsIndicator(const int index)
 		s.printf(L"Points %5d / %5u", index, data_unit.m_point.size());
 	else
 		s.printf(L"Points %5d / %5u", 0, data_unit.m_point.size());
-	StatusBar1->Panels->Items[1]->Text = s;
+	StatusBar1->Panels->Items[0]->Text = s;
 //	StatusBar1->Update();
 }
 
@@ -2784,12 +2791,12 @@ void __fastcall TForm1::resetFreqArray()
 		s.printf(L"Seg %d / %d", 1 + data_unit.m_segment, data_unit.m_segments);
 	else
 		s.printf(L"Seg %d / 1", 1 + data_unit.m_segment);
-	StatusBar1->Panels->Items[2]->Text = s;
+	StatusBar1->Panels->Items[1]->Text = s;
 
 	updateHistoryFramesInfo();
 
 	s.printf(L"Scans %d", data_unit.m_total_frames);
-	StatusBar1->Panels->Items[4]->Text = s;
+	StatusBar1->Panels->Items[3]->Text = s;
 
 	updateStepDisplay();
 }
@@ -2797,6 +2804,7 @@ void __fastcall TForm1::resetFreqArray()
 void __fastcall TForm1::FormKeyDown(TObject *Sender, WORD &Key,
 	  TShiftState Shift)
 {
+    if (ActiveControl == PortZComboBox) return;
 //	bool shift = (Shift.Contains(ssShift)) ? true : false;
 //	bool ctrl  = (Shift.Contains(ssCtrl))  ? true : false;
 //	bool alt   = (Shift.Contains(ssAlt))   ? true : false;
@@ -3088,6 +3096,7 @@ void __fastcall TForm1::init()
 
 	InfoPanel->Visible = settings.infoPanel;
 
+	PortZComboBox->Text = FloatToStr(settings.portZ);
 	OutputPowerTrackBarChange(OutputPowerTrackBar);
 
 	// test only
@@ -3107,12 +3116,12 @@ void __fastcall TForm1::init()
 		s.printf(L"Seg %d / %d", 1 + data_unit.m_segment, data_unit.m_segments);
 	else
 		s.printf(L"Seg %d / 1", 1 + data_unit.m_segment);
-	StatusBar1->Panels->Items[2]->Text = s;
+	StatusBar1->Panels->Items[1]->Text = s;
 
 	updateHistoryFramesInfo();
 
 	s.printf(L"Scans %d", data_unit.m_total_frames);
-	StatusBar1->Panels->Items[4]->Text = s;
+	StatusBar1->Panels->Items[3]->Text = s;
 
 	settings.setColourStyle(settings.guiStyleName);
 
@@ -3463,7 +3472,7 @@ void __fastcall TForm1::WMUpdateEDelay(TMessage &msg)
 
 void __fastcall TForm1::WMUpdateThresholdHz(TMessage &msg)
 {
-	StatusBar2->Panels->Items[3]->Text = "Threshold " + common.freqToStr1(data_unit.m_vna_data.freq_threshold_Hz, true, true, 6, false);
+	StatusBar2->Panels->Items[2]->Text = "Threshold " + common.freqToStr1(data_unit.m_vna_data.freq_threshold_Hz, true, true, 6, false);
 
 	if (SettingsForm)
 		SettingsForm->updateThresholdHz();
@@ -3482,7 +3491,7 @@ void __fastcall TForm1::WMUpdatePointBandwidth(TMessage &msg)
 		common.setWarning(PointBandwidthHzComboBox, "");
 	}
 
-	StatusBar2->Panels->Items[4]->Text = "BW " + common.freqToStr1(point_bandwidth, true, true, 3, false);
+	StatusBar2->Panels->Items[3]->Text = "BW " + common.freqToStr1(point_bandwidth, true, true, 3, false);
 }
 
 void __fastcall TForm1::WMUpdateOutputPower(TMessage &msg)
@@ -3498,7 +3507,7 @@ void __fastcall TForm1::WMUpdateBatteryVoltage(TMessage &msg)
 
 	String s;
 	s.printf(L"Bat %0.3f V", (float)vbat_mv / 1000);
-	StatusBar2->Panels->Items[2]->Text = s;
+	StatusBar2->Panels->Items[1]->Text = s;
 
 	if (BatteryVoltageForm)
 		BatteryVoltageForm->addBatteryVoltage(vbat_mv, vbat_offset_mv);
@@ -3514,7 +3523,7 @@ void __fastcall TForm1::WMNewUnitType(TMessage &msg)
 	if (UploadFirmwareV2Form)
 		UploadFirmwareV2Form->Hide();
 
-	StatusBar2->Panels->Items[5]->Text = data_unit.m_vna_data.name + " " + data_unit.m_vna_data.version;
+	StatusBar2->Panels->Items[4]->Text = data_unit.m_vna_data.name + " " + data_unit.m_vna_data.version;
 
 	configGUI();
 
@@ -3670,14 +3679,14 @@ void __fastcall TForm1::WMNewData(TMessage &msg)
 	updateNumberOfPointsIndicator();
 
 	s.printf(L"Seg %d / %d", 1 + segment, segments);
-	StatusBar1->Panels->Items[2]->Text = s;
+	StatusBar1->Panels->Items[1]->Text = s;
 
 	s.printf(L"Scans %d", data_unit.m_total_frames);
-	StatusBar1->Panels->Items[4]->Text = s;
+	StatusBar1->Panels->Items[3]->Text = s;
 
 	s.printf(L"%d points/sec", IROUND(m_comms.points_per_sec));
-	if (StatusBar2->Panels->Items[1]->Text != s)
-		StatusBar2->Panels->Items[1]->Text = s;
+	if (StatusBar2->Panels->Items[0]->Text != s)
+		StatusBar2->Panels->Items[0]->Text = s;
 }
 
 void __fastcall TForm1::WMIncomingPoints(TMessage &msg)
@@ -5019,7 +5028,7 @@ void __fastcall TForm1::scan()
 
 	graphs.resetAutoMinMaxCounters();
 
-	StatusBar2->Panels->Items[1]->Text = "Points/sec";
+	StatusBar2->Panels->Items[0]->Text = "Points/sec";
 
 	{
 		const TNotifyEvent ne = HistoryTrackBar->OnChange;
@@ -5289,7 +5298,7 @@ void __fastcall TForm1::disconnect()
 		ConnectDisconnectSpeedButton->OnClick = ne;
 	}
 
-	StatusBar2->Panels->Items[5]->Text = "Device";
+	StatusBar2->Panels->Items[4]->Text = "Device";
 
 	DeviceComboBox->Enabled         = true;
 	SerialPortBaudrateComboBox->Visible = true;
@@ -5525,11 +5534,11 @@ void __fastcall TForm1::connect()
 
 	updateDateTime();
 
-	StatusBar2->Panels->Items[1]->Text = "Points/sec";
-	StatusBar2->Panels->Items[2]->Text = "Battery";
-	StatusBar2->Panels->Items[3]->Text = "Threshold (Hz)";
-	StatusBar2->Panels->Items[4]->Text = "Point RBW (Hz)";
-	StatusBar2->Panels->Items[5]->Text = "Device";
+	StatusBar2->Panels->Items[0]->Text = "Points/sec";
+	StatusBar2->Panels->Items[1]->Text = "Battery";
+	StatusBar2->Panels->Items[2]->Text = "Threshold (Hz)";
+	StatusBar2->Panels->Items[3]->Text = "Point RBW (Hz)";
+	StatusBar2->Panels->Items[4]->Text = "Device";
 
 	String device_name = DeviceComboBox->Text.Trim();
 
@@ -6378,64 +6387,7 @@ void __fastcall TForm1::Showpoints1Click(TObject *Sender)
 
 void __fastcall TForm1::updateDateTime()
 {
-	AnsiString datetime_s;
-/*
-	TIME_ZONE_INFORMATION tz_info;
-	DYNAMIC_TIME_ZONE_INFORMATION dtz_info;
-
-	BOOL ok = FALSE;
-	SYSTEMTIME st = {0};
-	int utcOffset = 0;
-	int utcOffset2 = 0;
-	do
-	{
-		utcOffset = GetUTCOffset();
-		ok = GetSystemTime(&st);
-		utcOffset2 = GetUTCOffset();
-	} while(ok && utcOffset != utcOffset2);
-
-
-	const DWORD res1 = GetTimeZoneInformation(&tz_info);
-	const DWORD res2 = GetDynamicTimeZoneInformation(&dtz_info);
-
-	TDateTime now = Now();
-//	TTimeZone.Local
-
-	if (res1 != TIME_ZONE_ID_INVALID && res1 != TIME_ZONE_ID_UNKNOWN)
-	{
-		const DWORD daylight = ABS(tz_info.DaylightBias);
-		String s;
-		s.printf(L"%02u:%02u", daylight / 60, daylight % 60);
-		s = ((tz_info.DaylightBias >= 0) ? " (-" : " (+") + s + ")";
-		datetime_s = FormatDateTime("ddd dd mmm yyyy hh:nn:ss", now) + s;
-	}
-	else
-		datetime_s = FormatDateTime("ddd dd mmm yyyy hh:nn:ss", now);
-
-	if (res2 != TIME_ZONE_ID_INVALID && res2 != TIME_ZONE_ID_UNKNOWN)
-	{
-		tz_info.Bias;
-		tz_info.StandardBias;
-		tz_info.DaylightBias;
-		dtz_info.Bias;
-		dtz_info.StandardBias;
-		dtz_info.DaylightBias;
-		const DWORD bias = ABS(dtz_info.StandardBias);
-		String s;
-		s.printf(L"%02u:%02u", bias / 60, bias % 60);
-		s = ((dtz_info.StandardBias >= 0) ? " (-" : " (+") + s + ")";
-		datetime_s = FormatDateTime("ddd dd mmm yyyy hh:nn:ss", now) + s;
-	}
-	else
-		datetime_s = FormatDateTime("ddd dd mmm yyyy hh:nn:ss", now);
-*/
-	datetime_s = FormatDateTime("ddd dd mmm yyyy hh:nn:ss", Now());
-
-	if (StatusBar1->Panels->Items[0]->Text != datetime_s)
-	{
-		StatusBar1->Panels->Items[0]->Text = datetime_s;
-		StatusBar1->Update();
-	}
+	// Date/time was removed from the status bar in v1.2.13.
 }
 
 void __fastcall TForm1::updateHistoryFramesInfo(const bool update)
@@ -6458,7 +6410,7 @@ void __fastcall TForm1::updateHistoryFramesInfo(const bool update)
 		s.printf(L"Hist %d / %d", hist_frames, (int)MAX_HISTORY);
 	else
 		s.printf(L"Hist %d / %d", hist_pos, (int)MAX_HISTORY);
-	StatusBar1->Panels->Items[3]->Text = s;
+	StatusBar1->Panels->Items[2]->Text = s;
 
 //	if (update)
 //		StatusBar1->Update();	// force the update to show immediately (no message delay)
@@ -6821,8 +6773,8 @@ void __fastcall TForm1::updateStepDisplay()
 		s = "Step " + common.freqToStr1(step_Hz, true, true, 6, false) + "Hz";
 	}
 
-	if (StatusBar1->Panels->Items[5]->Text != s)
-		StatusBar1->Panels->Items[5]->Text = s;
+	if (StatusBar1->Panels->Items[4]->Text != s)
+		StatusBar1->Panels->Items[4]->Text = s;
 }
 
 void __fastcall TForm1::TDRWindowTrackBarChange(TObject *Sender)
@@ -9848,6 +9800,52 @@ void __fastcall TForm1::OutputPowerTrackBarChange(TObject *Sender)
 	sendOutputPowerCommand();
 }
 
+void __fastcall TForm1::PortZComboBoxCommit(TObject *Sender)
+{
+    double z;
+    if (!TryStrToFloat(common.localiseDecimalPoint(PortZComboBox->Text.Trim()), z) || !PortZ::valid(z))
+    {
+        PortZComboBox->Text = FloatToStr(settings.portZ);
+        ::MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    PortZComboBox->Text = FloatToStr(z);
+    if (z == settings.portZ) return;
+    settings.portZ = z;
+    const int scales[] = {GRAPH_TYPE_LOGMAG_S11, GRAPH_TYPE_LOGMAG_S11S21,
+        GRAPH_TYPE_RETLOSS_S11, GRAPH_TYPE_LINMAG_S11, GRAPH_TYPE_LINMAG_S11S21,
+        GRAPH_TYPE_PHASE_S11, GRAPH_TYPE_PHASE_S11S21, GRAPH_TYPE_PHASE_UNWRAP_S11,
+        GRAPH_TYPE_PHASE_UNWRAP_S11S21, GRAPH_TYPE_VSWR_S11,
+        GRAPH_TYPE_SMITH_S11, GRAPH_TYPE_ADMITTANCE_S11, GRAPH_TYPE_POLAR_S11,
+        GRAPH_TYPE_GROUP_DELAY_S11, GRAPH_TYPE_GROUP_DELAY_S11S21, GRAPH_TYPE_REAL_IMAG_S11,
+        GRAPH_TYPE_PHASE_VECTOR_S11, GRAPH_TYPE_COMBINED_VSWR_SCALE, GRAPH_TYPE_COMBINED_RETLOSS_SCALE};
+    for (unsigned int i=0; i<sizeof(scales)/sizeof(scales[0]); ++i)
+    {
+        settings.m_graph_setting[scales[i]].auto_max_hold_count=0;
+        settings.m_graph_setting[scales[i]].auto_min_hold_count=0;
+    }
+    // Display only; do not modify samples or send a command to the instrument.
+    if (Application->MainForm)
+    {
+        ::PostMessage(Application->MainForm->Handle, WM_UPDATE_GRAPH, 0, 0);
+        ::PostMessage(Application->MainForm->Handle, WM_UPDATE_INFO_PANEL, 0, 0);
+    }
+}
+
+void __fastcall TForm1::PortZComboBoxKeyDown(TObject *Sender, WORD &Key, TShiftState Shift)
+{
+    if (Key == VK_RETURN)
+    {
+        Key = 0;
+        PortZComboBoxCommit(Sender);
+    }
+    else if (Key == VK_ESCAPE)
+    {
+        Key = 0;
+        PortZComboBox->Text = FloatToStr(settings.portZ);
+    }
+}
+
 void __fastcall TForm1::MemorySpeedButtonClick(TObject *Sender)
 {
 	TSpeedButton *sb = dynamic_cast<TSpeedButton *>(Sender);
@@ -11836,7 +11834,7 @@ void __fastcall TForm1::StatusBarMouseDown(TObject *Sender, TMouseButton Button,
 	{
 		// find out which statusbar panel the user clicked on
 		TStatusPanel *sp = NULL;
-		int x1 = StatusBar1->Left;
+		int x1 = 0; // X is local to the clicked status bar
 		for (int i = 0; i < sb->Panels->Count; i++)
 		{
 			const int x2 = x1 + sb->Panels->Items[i]->Width;
@@ -11852,7 +11850,7 @@ void __fastcall TForm1::StatusBarMouseDown(TObject *Sender, TMouseButton Button,
 		{
 			switch (sp->Index)
 			{
-				case 2:	// clicked on the battery voltage panel
+				case 1:	// clicked on the battery voltage panel
 					if (BatteryVoltageBitBtn->Enabled)
 						BatteryVoltageBitBtnClick(BatteryVoltageBitBtn);
 					break;
